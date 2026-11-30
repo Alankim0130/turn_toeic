@@ -65,6 +65,16 @@ export async function orderTermsOf(supabase: Client, orders: MyOrder[], myOrders
       settings: catalog.settings,
       ownedItemIds: ownedItemIds(myOrders, t.termId),
     });
-    return { id: t.termId, label: termOrderLabel(t), ordered: orderedTerms.has(t.termId), ...orderPlan(guide, levelItems) };
+    // 그 교재가 든 다른 달 주문을 아직 받았다고 누르지 않았나 — 그러면 "아래 내역에서 진행 단계를" 로 안내한다 (2026-11-30)
+    const ownedIds = new Set(guide.owned.map((i) => i.id));
+    const ownedPending = myOrders.some(
+      (o) =>
+        o.status !== "cancelled" &&
+        o.term_id !== t.termId &&
+        !o.received_at &&
+        Array.isArray(o.items) &&
+        o.items.some((i) => ownedIds.has(Number((i as { id?: unknown } | null)?.id))),
+    );
+    return { id: t.termId, label: termOrderLabel(t), ordered: orderedTerms.has(t.termId), ...orderPlan(guide, levelItems, { ownedPending }) };
   });
 }

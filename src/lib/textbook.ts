@@ -332,22 +332,28 @@ export type OrderTerm = { id: number; label: string; ordered: boolean } & OrderP
 /** "2권(650 LC A과정 · 650 RC B과정)" — 조사는 '권' 에 붙여 쓴다 (교재 이름은 강사가 짓는다) */
 const bookCount = (list: readonly TextbookItem[]) => `${list.length}권(${list.map((i) => i.name).join(" · ")})`;
 
-export function orderPlan(g: TextbookGuide, levelItems: TextbookItem[]): OrderPlan {
+/**
+ * `ownedPending` — 그 교재가 든 지난 주문을 학생이 아직 받았다고 누르지 않았다 (금액확인 전 · 배송 중 · 배송시작).
+ * 지난 주문의 교재는 받았든 아니든 다시 주문하지 않는다 — 그래서 "받았어요" 라고 적지 않는다 (2026-11-30 — 11월에 주문한 850 주5일 학생이
+ * 12월 화면의 "지난 주문에서 모두 받았어요" 를 보고 "책이 아직 안 왔는데 신청이 안 된다" 고 물었다). 아직 안 받았으면 아래 내역으로 안내한다.
+ */
+export function orderPlan(g: TextbookGuide, levelItems: TextbookItem[], opts: { ownedPending?: boolean } = {}): OrderPlan {
   if (g.unknown || g.books.length === 0) {
     return { locked: false, items: levelItems, note: g.unknown ? "내 반 교재를 정하지 못했어요 — 필요한 교재를 직접 골라 주세요." : null };
   }
   const missing = g.missing.length > 0 ? `아직 등록되지 않은 교재(${g.missing.map(bookLabel).join(" · ")})는 강사님께 문의해 주세요.` : "";
+  const pending = opts.ownedPending ? "그 주문은 아래 '내 교재주문 내역'에서 진행 단계(입금 확인 · 배송)를 볼 수 있어요." : "";
   if (g.picked.length === 0) {
     const note =
       g.owned.length === 0
         ? `강사님이 아직 내 반 교재(${g.missing.map(bookLabel).join(" · ")})를 등록하지 않았어요. 등록되면 여기에서 주문할 수 있어요.`
         : g.missing.length === 0
-          ? `새로 주문할 교재가 없어요. 내 반 교재 ${bookCount(g.owned)}은 지난 주문에서 모두 받았어요. 다시 사야 하는 교재가 있으면 강사님께 문의해 주세요.`
-          : `새로 주문할 수 있는 교재가 없어요. 지난 주문에서 받은 ${bookCount(g.owned)}은 뺐어요. ${missing}`;
+          ? [`새로 주문할 교재가 없어요. 내 반 교재 ${bookCount(g.owned)}은 지난 주문에 이미 들어 있어요.`, pending, "다시 사야 하는 교재가 있으면 강사님께 문의해 주세요."].filter(Boolean).join(" ")
+          : [`새로 주문할 수 있는 교재가 없어요. 지난 주문에 이미 들어 있는 ${bookCount(g.owned)}은 뺐어요.`, pending, missing].filter(Boolean).join(" ");
     return { locked: true, items: [], note };
   }
-  const owned = g.owned.length > 0 ? `지난 주문에서 받은 ${bookCount(g.owned)}은 뺐어요.` : "";
-  return { locked: true, items: g.picked, note: [`내 반에 맞춰 정해진 교재 ${g.picked.length}권이에요.`, owned, missing].filter(Boolean).join(" ") };
+  const owned = g.owned.length > 0 ? `지난 주문에 이미 들어 있는 ${bookCount(g.owned)}은 뺐어요.` : "";
+  return { locked: true, items: g.picked, note: [`내 반에 맞춰 정해진 교재 ${g.picked.length}권이에요.`, owned, pending, missing].filter(Boolean).join(" ") };
 }
 
 /** 서버 액션 — 화면이 보낸 교재가 그 달 주문할 교재와 똑같은가 (순서 · 겹침은 보지 않는다) */
@@ -427,7 +433,7 @@ export function textbookNoticeMessage(n: TextbookNotice): { title: string; body:
     `‘불라방 교재주문’에서 받는 방법(택배 · 현장수령)을 고르고 입금자명을 적어 주문해 주세요. 현장수령은 받으러 올 날짜와 시각을 함께 남겨요. 입금하시면 선생님이 통장과 대조해 확인한 뒤 보내 드리거나 ${PICKUP_PLACE}에서 건네 드려요.`,
     // 주문 화면에서 교재를 뺄 수 없다 (2026-10-27 — 내 반 교재 그대로) — 이미 가진 교재는 주문하기 전에 선생님께
     n.owned > 0
-      ? `지난 주문에서 받은 교재 ${n.owned}권은 뺐어요. 이미 가진 교재가 더 있으면 주문하기 전에 선생님께 말씀해 주세요.`
+      ? `지난 주문에 이미 들어 있는 교재 ${n.owned}권은 뺐어요. 이미 가진 교재가 더 있으면 주문하기 전에 선생님께 말씀해 주세요.`
       : "이미 가진 교재가 있으면 주문하기 전에 선생님께 말씀해 주세요.",
   ];
   return { title: `${n.month}월 불라방 교재비 안내`, body: lines.join("\n").slice(0, 1000) };

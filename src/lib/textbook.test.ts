@@ -360,7 +360,7 @@ describe("교재비 안내 — 등록 교재 · 지난 주문 · 계좌", () => 
     expect(long.title.length).toBeLessThanOrEqual(80);
     expect(long.body.length).toBeLessThanOrEqual(1000);
     expect(long.body).toContain("[배송비]");
-    expect(long.body).toContain("지난 주문에서 받은 교재 2권은 뺐어요");
+    expect(long.body).toContain("지난 주문에 이미 들어 있는 교재 2권은 뺐어요");
   });
 
   it("배송비가 0 이면 금액이 하나뿐이다 — 택배 · 현장수령을 나눠 적지 않는다", () => {
@@ -402,7 +402,7 @@ describe("주문 화면의 교재 — 내 반 교재 그대로, 고르는 칸 �
     expect(orderPlan(guide([1]), levelItems)).toEqual({
       locked: true,
       items: [books[1]],
-      note: "내 반에 맞춰 정해진 교재 1권이에요. 지난 주문에서 받은 1권(650 LC A과정)은 뺐어요.",
+      note: "내 반에 맞춰 정해진 교재 1권이에요. 지난 주문에 이미 들어 있는 1권(650 LC A과정)은 뺐어요.",
     });
   });
 
@@ -410,8 +410,19 @@ describe("주문 화면의 교재 — 내 반 교재 그대로, 고르는 칸 �
     expect(orderPlan(guide([1, 2]), levelItems)).toEqual({
       locked: true,
       items: [],
-      note: "새로 주문할 교재가 없어요. 내 반 교재 2권(650 LC A과정 · 650 RC B과정)은 지난 주문에서 모두 받았어요. 다시 사야 하는 교재가 있으면 강사님께 문의해 주세요.",
+      note: "새로 주문할 교재가 없어요. 내 반 교재 2권(650 LC A과정 · 650 RC B과정)은 지난 주문에 이미 들어 있어요. 다시 사야 하는 교재가 있으면 강사님께 문의해 주세요.",
     });
+  });
+
+  it("지난 주문을 아직 받지 않았으면 '받았어요' 가 아니라 아래 내역으로 안내한다 (2026-11-30 — 11월 주문이 안 온 850 학생의 12월 화면)", () => {
+    const all = orderPlan(guide([1, 2]), levelItems, { ownedPending: true }).note ?? "";
+    expect(all).toBe(
+      "새로 주문할 교재가 없어요. 내 반 교재 2권(650 LC A과정 · 650 RC B과정)은 지난 주문에 이미 들어 있어요. 그 주문은 아래 '내 교재주문 내역'에서 진행 단계(입금 확인 · 배송)를 볼 수 있어요. 다시 사야 하는 교재가 있으면 강사님께 문의해 주세요.",
+    );
+    expect(all).not.toContain("받았어요");
+    expect(orderPlan(guide([1]), levelItems, { ownedPending: true }).note).toBe(
+      "내 반에 맞춰 정해진 교재 1권이에요. 지난 주문에 이미 들어 있는 1권(650 LC A과정)은 뺐어요. 그 주문은 아래 '내 교재주문 내역'에서 진행 단계(입금 확인 · 배송)를 볼 수 있어요.",
+    );
   });
 
   it("강사가 아직 등록하지 않은 교재 — 등록된 것만 주문하고 빠진 이름을 적는다 · 하나도 없으면 주문하지 않는다", () => {
@@ -426,7 +437,7 @@ describe("주문 화면의 교재 — 내 반 교재 그대로, 고르는 칸 �
       note: "강사님이 아직 내 반 교재(650 LC A과정 · 650 RC B과정)를 등록하지 않았어요. 등록되면 여기에서 주문할 수 있어요.",
     });
     expect(orderPlan(guide([1], false, [books[0]]), levelItems).note).toBe(
-      "새로 주문할 수 있는 교재가 없어요. 지난 주문에서 받은 1권(650 LC A과정)은 뺐어요. 아직 등록되지 않은 교재(650 RC B과정)는 강사님께 문의해 주세요.",
+      "새로 주문할 수 있는 교재가 없어요. 지난 주문에 이미 들어 있는 1권(650 LC A과정)은 뺐어요. 아직 등록되지 않은 교재(650 RC B과정)는 강사님께 문의해 주세요.",
     );
   });
 
