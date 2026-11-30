@@ -12,7 +12,6 @@ import {
   orderHint,
   orderPlan,
   orderStepIndex,
-  ownedItemIds,
   PICKUP_DAYS_AHEAD,
   PICKUP_PLACE,
   PICKUP_TIME_RANGES,
@@ -284,51 +283,32 @@ describe("교재비 안내 — 등록 교재 · 지난 주문 · 계좌", () => 
   const week5 = { keys: [key(650, "lc", "A"), key(650, "lc", "B"), key(650, "rc", "A"), key(650, "rc", "B")], unknown: false };
 
   it("주5일 = 4권 40,000원 + 배송비 4,500원", () => {
-    const g = textbookGuide({ books: week5, items: seeded, accounts: [ACC], settings, ownedItemIds: new Set() });
+    const g = textbookGuide({ books: week5, items: seeded, accounts: [ACC], settings });
     expect(g.picked.map((i) => i.name)).toEqual(["650 LC A과정", "650 LC B과정", "650 RC A과정", "650 RC B과정"]);
     expect(g.quote).toMatchObject({ itemsTotal: 40000, shipping: 4500, total: 44500 });
     expect(guideReady(g)).toBe(true);
   });
 
   it("주3일 · 주5일 60분 = 2권 20,000원 + 배송비", () => {
-    const g = textbookGuide({ books: { keys: [key(650, "lc", "A"), key(650, "rc", "B")], unknown: false }, items: seeded, accounts: [ACC], settings, ownedItemIds: new Set() });
+    const g = textbookGuide({ books: { keys: [key(650, "lc", "A"), key(650, "rc", "B")], unknown: false }, items: seeded, accounts: [ACC], settings });
     expect(g.quote).toMatchObject({ itemsTotal: 20000, total: 24500 });
   });
 
-  it("지난 주문에서 받은 교재는 뺀다 — 둘째 달 주5일은 새로 살 책이 없고, 주3일은 반대 과정 두 권만", () => {
-    const all = ownedItemIds([{ status: "shipped", term_id: 9, items: seeded.slice(0, 4).map((i) => ({ id: i.id })) }], 10);
-    const again = textbookGuide({ books: week5, items: seeded, accounts: [ACC], settings, ownedItemIds: all });
-    expect(again.picked).toEqual([]);
-    expect(again.owned).toHaveLength(4);
-    expect(guideReady(again)).toBe(false);
-
-    // 9월 주3일 월수금 = RC A · LC B 를 받았다 → 10월 주3일 월수금 = LC A · RC B 는 새로
-    const sept = ownedItemIds([{ status: "confirmed", term_id: 9, items: [{ id: 3 }, { id: 2 }] }], 10);
-    const oct = textbookGuide({ books: { keys: [key(650, "lc", "A"), key(650, "rc", "B")], unknown: false }, items: seeded, accounts: [ACC], settings, ownedItemIds: sept });
-    expect(oct.picked.map((i) => i.id)).toEqual([1, 4]);
-  });
-
-  it("지난 주문 — 취소한 주문 · 이 달 주문 · 예전 꼴(교재 없음)은 세지 않는다", () => {
-    const owned = ownedItemIds(
-      [
-        { status: "cancelled", term_id: 9, items: [{ id: 1 }] },
-        { status: "requested", term_id: 10, items: [{ id: 2 }] },
-        { status: "shipped", term_id: 8, items: [] },
-        { status: "shipped", term_id: 8, items: null },
-        { status: "shipped", term_id: 7, items: [{ id: 3 }, { name: "이름만" }] },
-      ],
-      10,
-    );
-    expect([...owned]).toEqual([3]);
+  it("달이 바뀌면 지난 주문과 상관없이 내 반 교재 전부다 (2026-11-30 Alan — 한 번 더 듣는 학생)", () => {
+    // 지난 달에 같은 네 권을 샀어도 이번 달 주5일은 네 권 그대로 — 예전에는 빼서 주문할 책이 없었다
+    const again = textbookGuide({ books: week5, items: seeded, accounts: [ACC], settings });
+    expect(again.picked).toHaveLength(4);
+    expect(guideReady(again)).toBe(true);
+    expect(again).not.toHaveProperty("owned");
   });
 
   it("강사가 아직 등록하지 않은 교재 · 정하지 못한 반 · 계좌가 없으면 안내를 보내지 않는다", () => {
     const noRcB = seeded.map((i) => (i.id === 4 ? { ...i, active: false } : i));
-    const g1 = textbookGuide({ books: week5, items: noRcB, accounts: [ACC], settings, ownedItemIds: new Set() });
+    const g1 = textbookGuide({ books: week5, items: noRcB, accounts: [ACC], settings });
     expect(itemsForBooks(noRcB, week5.keys).missing).toEqual([key(650, "rc", "B")]);
     expect(guideReady(g1)).toBe(false);
-    expect(guideReady(textbookGuide({ books: { ...week5, unknown: true }, items: seeded, accounts: [ACC], settings, ownedItemIds: new Set() }))).toBe(false);
-    expect(guideReady(textbookGuide({ books: week5, items: seeded, accounts: [], settings, ownedItemIds: new Set() }))).toBe(false);
+    expect(guideReady(textbookGuide({ books: { ...week5, unknown: true }, items: seeded, accounts: [ACC], settings }))).toBe(false);
+    expect(guideReady(textbookGuide({ books: week5, items: seeded, accounts: [], settings }))).toBe(false);
   });
 
   it("과목 · 과정을 안 고른 교재(학생이 직접 고르는 것)는 내 반 교재에 들지 않는다", () => {
@@ -337,9 +317,9 @@ describe("교재비 안내 — 등록 교재 · 지난 주문 · 계좌", () => 
   });
 
   it("안내 글 — 권수 · 금액 · 계좌를 적고 알림함 길이(제목 80 · 본문 1,000자)를 넘지 않는다", () => {
-    const g = textbookGuide({ books: week5, items: seeded, accounts: [ACC], settings, ownedItemIds: new Set() });
+    const g = textbookGuide({ books: week5, items: seeded, accounts: [ACC], settings });
     const n = textbookNotice(10, g)!;
-    expect(n).toMatchObject({ month: 10, itemsTotal: 40000, shipping: 4500, total: 44500, pickupTotal: 40000, owned: 0 });
+    expect(n).toMatchObject({ month: 10, itemsTotal: 40000, shipping: 4500, total: 44500, pickupTotal: 40000 });
     expect(n.pay).toEqual([{ bank: "하나은행", accountNo: "000-000000-00000", holder: "이영수", label: null, amount: 44500, pickupAmount: 40000 }]);
 
     const m = textbookNoticeMessage(n);
@@ -356,15 +336,15 @@ describe("교재비 안내 — 등록 교재 · 지난 주문 · 계좌", () => 
 
     // 가장 긴 경우 — 속성반 8권 + 계좌 둘
     const two = { ...ACC, id: 8, label: "배송비", account_no: "111-111111-11111" };
-    const long = textbookNoticeMessage({ ...n, books: Array.from({ length: 8 }, (_, i) => `아주 긴 교재 이름을 적은 경우 ${i + 1}권째 교재`), pay: [n.pay[0], { ...n.pay[0], label: two.label, accountNo: two.account_no }], owned: 2 });
+    const long = textbookNoticeMessage({ ...n, books: Array.from({ length: 8 }, (_, i) => `아주 긴 교재 이름을 적은 경우 ${i + 1}권째 교재`), pay: [n.pay[0], { ...n.pay[0], label: two.label, accountNo: two.account_no }] });
     expect(long.title.length).toBeLessThanOrEqual(80);
     expect(long.body.length).toBeLessThanOrEqual(1000);
     expect(long.body).toContain("[배송비]");
-    expect(long.body).toContain("지난 주문에 이미 들어 있는 교재 2권은 뺐어요");
+    expect(long.body).toContain("이미 가진 교재가 있으면 주문하기 전에 선생님께 말씀해 주세요");
   });
 
   it("배송비가 0 이면 금액이 하나뿐이다 — 택배 · 현장수령을 나눠 적지 않는다", () => {
-    const g = textbookGuide({ books: week5, items: seeded, accounts: [ACC], settings: { ...settings, shipping_fee: 0 }, ownedItemIds: new Set() });
+    const g = textbookGuide({ books: week5, items: seeded, accounts: [ACC], settings: { ...settings, shipping_fee: 0 } });
     const n = textbookNotice(10, g)!;
     expect(n).toMatchObject({ shipping: 0, total: 40000, pickupTotal: 40000 });
     const m = textbookNoticeMessage(n);
@@ -374,7 +354,7 @@ describe("교재비 안내 — 등록 교재 · 지난 주문 · 계좌", () => 
   });
 
   it("보낼 수 없는 안내는 만들지 않는다", () => {
-    expect(textbookNotice(10, textbookGuide({ books: week5, items: seeded, accounts: [], settings, ownedItemIds: new Set() }))).toBeNull();
+    expect(textbookNotice(10, textbookGuide({ books: week5, items: seeded, accounts: [], settings }))).toBeNull();
   });
 });
 
@@ -391,58 +371,27 @@ describe("주문 화면의 교재 — 내 반 교재 그대로, 고르는 칸 �
     { level: 650, subject: "lc" as const, set: "A" as const },
     { level: 650, subject: "rc" as const, set: "B" as const },
   ];
-  const guide = (owned: number[], unknown = false, items = levelItems) =>
-    textbookGuide({ books: { keys, unknown }, items, accounts: [LC], settings: null, ownedItemIds: new Set(owned) });
+  const guide = (unknown = false, items = levelItems) => textbookGuide({ books: { keys, unknown }, items, accounts: [LC], settings: null });
 
   it("내 반 교재만 — 같은 레벨의 다른 과정 교재 · 시간을 안 정한 교재는 나오지 않는다", () => {
-    expect(orderPlan(guide([]), levelItems)).toEqual({ locked: true, items: books, note: "내 반에 맞춰 정해진 교재 2권이에요." });
-  });
-
-  it("지난 주문에서 받은 교재는 빼고 무엇을 뺐는지 적는다", () => {
-    expect(orderPlan(guide([1]), levelItems)).toEqual({
-      locked: true,
-      items: [books[1]],
-      note: "내 반에 맞춰 정해진 교재 1권이에요. 지난 주문에 이미 들어 있는 1권(650 LC A과정)은 뺐어요.",
-    });
-  });
-
-  it("다 받았으면 주문할 교재가 없다 — 화면은 까닭만 적고 주문 칸을 그리지 않는다", () => {
-    expect(orderPlan(guide([1, 2]), levelItems)).toEqual({
-      locked: true,
-      items: [],
-      note: "새로 주문할 교재가 없어요. 내 반 교재 2권(650 LC A과정 · 650 RC B과정)은 지난 주문에 이미 들어 있어요. 다시 사야 하는 교재가 있으면 강사님께 문의해 주세요.",
-    });
-  });
-
-  it("지난 주문을 아직 받지 않았으면 '받았어요' 가 아니라 아래 내역으로 안내한다 (2026-11-30 — 11월 주문이 안 온 850 학생의 12월 화면)", () => {
-    const all = orderPlan(guide([1, 2]), levelItems, { ownedPending: true }).note ?? "";
-    expect(all).toBe(
-      "새로 주문할 교재가 없어요. 내 반 교재 2권(650 LC A과정 · 650 RC B과정)은 지난 주문에 이미 들어 있어요. 그 주문은 아래 '내 교재주문 내역'에서 진행 단계(입금 확인 · 배송)를 볼 수 있어요. 다시 사야 하는 교재가 있으면 강사님께 문의해 주세요.",
-    );
-    expect(all).not.toContain("받았어요");
-    expect(orderPlan(guide([1]), levelItems, { ownedPending: true }).note).toBe(
-      "내 반에 맞춰 정해진 교재 1권이에요. 지난 주문에 이미 들어 있는 1권(650 LC A과정)은 뺐어요. 그 주문은 아래 '내 교재주문 내역'에서 진행 단계(입금 확인 · 배송)를 볼 수 있어요.",
-    );
+    expect(orderPlan(guide(), levelItems)).toEqual({ locked: true, items: books, note: "내 반에 맞춰 정해진 교재 2권이에요." });
   });
 
   it("강사가 아직 등록하지 않은 교재 — 등록된 것만 주문하고 빠진 이름을 적는다 · 하나도 없으면 주문하지 않는다", () => {
-    expect(orderPlan(guide([], false, [books[0], vocab]), levelItems)).toEqual({
+    expect(orderPlan(guide(false, [books[0], vocab]), levelItems)).toEqual({
       locked: true,
       items: [books[0]],
       note: "내 반에 맞춰 정해진 교재 1권이에요. 아직 등록되지 않은 교재(650 RC B과정)는 강사님께 문의해 주세요.",
     });
-    expect(orderPlan(guide([], false, [vocab]), [vocab])).toEqual({
+    expect(orderPlan(guide(false, [vocab]), [vocab])).toEqual({
       locked: true,
       items: [],
       note: "강사님이 아직 내 반 교재(650 LC A과정 · 650 RC B과정)를 등록하지 않았어요. 등록되면 여기에서 주문할 수 있어요.",
     });
-    expect(orderPlan(guide([1], false, [books[0]]), levelItems).note).toBe(
-      "새로 주문할 수 있는 교재가 없어요. 지난 주문에 이미 들어 있는 1권(650 LC A과정)은 뺐어요. 아직 등록되지 않은 교재(650 RC B과정)는 강사님께 문의해 주세요.",
-    );
   });
 
   it("내 반 교재를 정하지 못한 달(방학달 통짜 반 등)만 예전처럼 학생이 고른다 — 내 레벨 + 모든 레벨", () => {
-    expect(orderPlan(guide([], true), levelItems)).toEqual({ locked: false, items: levelItems, note: "내 반 교재를 정하지 못했어요 — 필요한 교재를 직접 골라 주세요." });
+    expect(orderPlan(guide(true), levelItems)).toEqual({ locked: false, items: levelItems, note: "내 반 교재를 정하지 못했어요 — 필요한 교재를 직접 골라 주세요." });
   });
 
   it("서버 액션의 대조 — 화면이 보낸 교재가 그 달 주문할 교재와 똑같아야 한다 (순서 · 겹침은 보지 않는다)", () => {

@@ -251,10 +251,8 @@ export function itemsForBooks(items: TextbookItem[], keys: readonly BookKey[]): 
 export type TextbookGuide = {
   /** 내 반 교재 자리 */
   books: BookKey[];
-  /** 미리 고를 교재 — 내 반 교재 중 지난 주문에서 받지 않은 것 */
+  /** 주문할 교재 — 내 반 교재 전부 (지난 달 주문과 상관없이, 2026-11-30) */
   picked: TextbookItem[];
-  /** 내 반 교재인데 지난 주문(다른 달)에서 이미 받은 것 — 과정 A · B 교재는 달이 바뀌어도 같은 책이다 */
-  owned: TextbookItem[];
   /** 내 반 교재인데 강사가 아직 등록하지 않은 자리 */
   missing: BookKey[];
   /** 교재를 정하지 못한 반이 있다 */
@@ -266,24 +264,21 @@ export type TextbookGuide = {
 };
 
 /**
- * 내 반 교재비 — 미리 고를 교재와 그 합계 · 계좌별 금액.
- * **지난 주문에서 받은 교재는 뺀다** — 과정 A · B 는 달마다 시간만 바뀌고 책은 같아서, 둘째 달 주5일 학생은 새로 살 책이 없고
- * 주3일 학생은 지난달과 반대 과정의 두 권만 산다. 빼지 않으면 가진 책 값을 또 안내한다.
+ * 내 반 교재비 — 주문할 교재와 그 합계 · 계좌별 금액.
+ * **달마다 내 반 교재 전부다 — 지난 달 주문에 같은 책이 있어도 빼지 않는다** (2026-11-30 Alan — "새로 한번 더 듣는 학생들이 있을 수 있어.
+ * 월이 바뀌면 교재신청을 그대로 진행해줘"). 2026-10-02 ~ 11-30 에는 지난 주문의 교재를 빼서(`ownedItemIds`) 둘째 달 주5일 학생은 주문할 책이 없었다 —
+ * 되살리지 말 것. 한 달에 한 건은 그대로다 (DB unique). 이미 가진 책은 주문하기 전에 선생님께 말한다.
  */
 export function textbookGuide(input: {
   books: { keys: BookKey[]; unknown: boolean };
   items: TextbookItem[];
   accounts: TextbookAccount[];
   settings: TextbookSettings | null;
-  ownedItemIds: ReadonlySet<number>;
 }): TextbookGuide {
-  const { items, missing } = itemsForBooks(input.items, input.books.keys);
-  const picked = items.filter((i) => !input.ownedItemIds.has(i.id));
-  const owned = items.filter((i) => input.ownedItemIds.has(i.id));
+  const { items: picked, missing } = itemsForBooks(input.items, input.books.keys);
   return {
     books: input.books.keys,
     picked,
-    owned,
     missing,
     unknown: input.books.unknown,
     quote: textbookQuote(picked, input.accounts, input.settings),
@@ -296,23 +291,10 @@ export function guideReady(g: TextbookGuide): boolean {
   return !g.unknown && g.missing.length === 0 && g.picked.length > 0 && !g.quote.missingAccount;
 }
 
-/** 지난 주문들의 교재 번호 (취소한 주문 · 이 달 주문은 빼고) — `textbookGuide` 의 ownedItemIds */
-export function ownedItemIds(orders: readonly { status: string; term_id: number | null; items: unknown }[], termId: number): Set<number> {
-  const out = new Set<number>();
-  for (const o of orders) {
-    if (o.status === "cancelled" || o.term_id === termId || !Array.isArray(o.items)) continue;
-    for (const i of o.items) {
-      const id = Number((i as { id?: unknown } | null)?.id);
-      if (Number.isInteger(id) && id > 0) out.add(id);
-    }
-  }
-  return out;
-}
-
 /**
  * 주문 화면 한 달의 교재 — **고르는 칸이 없다** (2026-10-27 Alan — "이제는 자동시스템이니 선택할 수 없게, 본인 레벨에 맞는 교재만 딱 보이도록").
- *   - locked: 내 반 교재(`textbookGuide` 의 picked — 듣는 시간의 과목 × 과정, 지난 주문에서 받은 것은 빼고)를 **그대로** 주문한다.
- *     학생은 더하지도 빼지도 못하고, 서버 액션이 같은 계산으로 다시 본다. 비어 있으면(다 받았다 · 강사가 아직 등록하지 않았다) 주문하지 않는다
+ *   - locked: 내 반 교재(`textbookGuide` 의 picked — 듣는 시간의 과목 × 과정, 달마다 전부)를 **그대로** 주문한다.
+ *     학생은 더하지도 빼지도 못하고, 서버 액션이 같은 계산으로 다시 본다. 비어 있으면(강사가 아직 등록하지 않았다) 주문하지 않는다
  *   - 내 반 교재를 정하지 못했으면(`unknown` — 방학달 통짜 반처럼 과목 칸이 빈 반) 예전처럼 **학생이 직접 고른다**(locked false, 내 레벨 + 모든 레벨).
  *     짐작해서 채우지 않는다 — 방학달 교재 규칙은 그 달이 오면 Alan 에게 묻는다
  * 2026-10-02 ~ 10-27 에는 내 반 교재를 미리 골라 두기만 하고 학생이 체크를 바꿀 수 있었다 (`orderPreset`).
@@ -329,31 +311,15 @@ export type OrderPlan = {
 /** 주문 화면의 한 달 — 그 달 내 반 · 이미 주문했나 + 주문할 교재 */
 export type OrderTerm = { id: number; label: string; ordered: boolean } & OrderPlan;
 
-/** "2권(650 LC A과정 · 650 RC B과정)" — 조사는 '권' 에 붙여 쓴다 (교재 이름은 강사가 짓는다) */
-const bookCount = (list: readonly TextbookItem[]) => `${list.length}권(${list.map((i) => i.name).join(" · ")})`;
-
-/**
- * `ownedPending` — 그 교재가 든 지난 주문을 학생이 아직 받았다고 누르지 않았다 (금액확인 전 · 배송 중 · 배송시작).
- * 지난 주문의 교재는 받았든 아니든 다시 주문하지 않는다 — 그래서 "받았어요" 라고 적지 않는다 (2026-11-30 — 11월에 주문한 850 주5일 학생이
- * 12월 화면의 "지난 주문에서 모두 받았어요" 를 보고 "책이 아직 안 왔는데 신청이 안 된다" 고 물었다). 아직 안 받았으면 아래 내역으로 안내한다.
- */
-export function orderPlan(g: TextbookGuide, levelItems: TextbookItem[], opts: { ownedPending?: boolean } = {}): OrderPlan {
+export function orderPlan(g: TextbookGuide, levelItems: TextbookItem[]): OrderPlan {
   if (g.unknown || g.books.length === 0) {
     return { locked: false, items: levelItems, note: g.unknown ? "내 반 교재를 정하지 못했어요 — 필요한 교재를 직접 골라 주세요." : null };
   }
   const missing = g.missing.length > 0 ? `아직 등록되지 않은 교재(${g.missing.map(bookLabel).join(" · ")})는 강사님께 문의해 주세요.` : "";
-  const pending = opts.ownedPending ? "그 주문은 아래 '내 교재주문 내역'에서 진행 단계(입금 확인 · 배송)를 볼 수 있어요." : "";
   if (g.picked.length === 0) {
-    const note =
-      g.owned.length === 0
-        ? `강사님이 아직 내 반 교재(${g.missing.map(bookLabel).join(" · ")})를 등록하지 않았어요. 등록되면 여기에서 주문할 수 있어요.`
-        : g.missing.length === 0
-          ? [`새로 주문할 교재가 없어요. 내 반 교재 ${bookCount(g.owned)}은 지난 주문에 이미 들어 있어요.`, pending, "다시 사야 하는 교재가 있으면 강사님께 문의해 주세요."].filter(Boolean).join(" ")
-          : [`새로 주문할 수 있는 교재가 없어요. 지난 주문에 이미 들어 있는 ${bookCount(g.owned)}은 뺐어요.`, pending, missing].filter(Boolean).join(" ");
-    return { locked: true, items: [], note };
+    return { locked: true, items: [], note: `강사님이 아직 내 반 교재(${g.missing.map(bookLabel).join(" · ")})를 등록하지 않았어요. 등록되면 여기에서 주문할 수 있어요.` };
   }
-  const owned = g.owned.length > 0 ? `지난 주문에 이미 들어 있는 ${bookCount(g.owned)}은 뺐어요.` : "";
-  return { locked: true, items: g.picked, note: [`내 반에 맞춰 정해진 교재 ${g.picked.length}권이에요.`, owned, pending, missing].filter(Boolean).join(" ") };
+  return { locked: true, items: g.picked, note: [`내 반에 맞춰 정해진 교재 ${g.picked.length}권이에요.`, missing].filter(Boolean).join(" ") };
 }
 
 /** 서버 액션 — 화면이 보낸 교재가 그 달 주문할 교재와 똑같은가 (순서 · 겹침은 보지 않는다) */
@@ -379,8 +345,6 @@ export type TextbookNotice = {
   pickupTotal: number;
   /** 계좌마다 택배일 때(`amount`) · 현장수령일 때(`pickupAmount`) 입금액 */
   pay: { bank: string; accountNo: string; holder: string; label: string | null; amount: number; pickupAmount: number }[];
-  /** 지난 주문에서 받아 뺀 교재 수 */
-  owned: number;
 };
 
 export function textbookNotice(month: number, g: TextbookGuide): TextbookNotice | null {
@@ -407,7 +371,6 @@ export function textbookNotice(month: number, g: TextbookGuide): TextbookNotice 
           ]
         : [],
     ),
-    owned: g.owned.length,
   };
 }
 
@@ -432,9 +395,7 @@ export function textbookNoticeMessage(n: TextbookNotice): { title: string; body:
     "",
     `‘불라방 교재주문’에서 받는 방법(택배 · 현장수령)을 고르고 입금자명을 적어 주문해 주세요. 현장수령은 받으러 올 날짜와 시각을 함께 남겨요. 입금하시면 선생님이 통장과 대조해 확인한 뒤 보내 드리거나 ${PICKUP_PLACE}에서 건네 드려요.`,
     // 주문 화면에서 교재를 뺄 수 없다 (2026-10-27 — 내 반 교재 그대로) — 이미 가진 교재는 주문하기 전에 선생님께
-    n.owned > 0
-      ? `지난 주문에 이미 들어 있는 교재 ${n.owned}권은 뺐어요. 이미 가진 교재가 더 있으면 주문하기 전에 선생님께 말씀해 주세요.`
-      : "이미 가진 교재가 있으면 주문하기 전에 선생님께 말씀해 주세요.",
+    "이미 가진 교재가 있으면 주문하기 전에 선생님께 말씀해 주세요.",
   ];
   return { title: `${n.month}월 불라방 교재비 안내`, body: lines.join("\n").slice(0, 1000) };
 }

@@ -41,7 +41,7 @@ export default async function TextbookPage() {
   if (g.locked) return g.locked;
   const [{ user, profile }, orders, myOrders, catalogRows, pickupDayRows] = g.data;
 
-  // 학생이 받았다고 누른(배송완료) 주문은 내역에서 뺀다 — 지난 주문에서 받은 교재(ownedItemIds)는 그대로 센다
+  // 학생이 받았다고 누른(배송완료) 주문은 내역에서 뺀다
   const visibleOrders = myOrders.filter((o) => !o.received_at);
   // 현장수령 날짜는 수업이 있는 날 중에서 고른다 — 못 읽으면(배포 사이 · 잠깐의 오류) null: 화면이 현장수령을 잠그고 서버 액션도 받지 않는다
   const pickupDays = pickupDayRows.error ? null : pickupDaysFrom(pickupDayRows.data ?? []);

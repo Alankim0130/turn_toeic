@@ -4,7 +4,6 @@ import type { Json } from "./supabase/database.types";
 import { todayKST } from "./utils";
 import {
   booksForSections,
-  ownedItemIds,
   textbookAccountMissing,
   textbookGuide,
   textbookNotice,
@@ -121,7 +120,7 @@ export async function sendTextbookNotice(admin: Client, userId: string, termId: 
   try {
     const [{ data: sent, error: sentError }, { data: orders, error: orderError }, live] = await Promise.all([
       admin.from("student_messages").select("id").eq("user_id", userId).eq("kind", "textbook").filter("related->>term_id", "eq", String(termId)).limit(1),
-      admin.from("textbook_orders").select("status, term_id, items").eq("user_id", userId),
+      admin.from("textbook_orders").select("status, term_id").eq("user_id", userId),
       liveSectionsOf(admin, userId),
     ]);
     // 못 읽으면 보내지 않는다 — 같은 안내가 두 번 가는 것보다 낫다
@@ -146,7 +145,6 @@ export async function sendTextbookNotice(admin: Client, userId: string, termId: 
       items: (items ?? []) as TextbookItem[],
       accounts: (accounts ?? []) as TextbookAccount[],
       settings: (settings ?? null) as TextbookSettings | null,
-      ownedItemIds: ownedItemIds(orders ?? [], termId),
     });
     const notice = textbookNotice(month, guide);
     if (!notice) return null;

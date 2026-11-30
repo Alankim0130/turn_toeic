@@ -140,7 +140,7 @@ export default async function TextbookSetupPage({ searchParams }: { searchParams
           <p className="mt-1 text-sm text-slate">
             불라방 학생의 주문 화면에는 <b className="text-ink">내 반 교재만</b> 나오고 학생이 고르거나 뺄 수 없어요.{" "}
             <b className="text-ink">어느 시간의 교재</b>(LC · RC × A · B 과정)를 정해 둔 교재 중 그 학생이 듣는 시간의 교재가 저절로 들어가요 — 주5일 120분은 4권, 주3일 · 주5일 60분은 2권.
-            지난 주문에서 받은 교재는 빼요. 수강증이 승인되면 그 금액으로 <b className="text-ink">교재비 안내</b>가 학생 알림함에 가요.
+            지난 달에 같은 교재를 샀어도 달이 바뀌면 다시 들어가요. 수강증이 승인되면 그 금액으로 <b className="text-ink">교재비 안내</b>가 학생 알림함에 가요.
           </p>
           <p className="mt-1 text-sm text-slate">
             시간을 안 정한 교재와 &ldquo;모든 레벨&rdquo; 교재는 내 반 교재를 정하지 못한 달(방학달 등)에만 학생이 직접 고를 때 보여요. 계좌를 안 고른 교재는 기본 계좌로 가요.

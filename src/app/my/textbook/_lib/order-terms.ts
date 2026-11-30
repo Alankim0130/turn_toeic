@@ -4,7 +4,6 @@ import {
   booksForSections,
   itemsForLevels,
   orderPlan,
-  ownedItemIds,
   textbookGuide,
   type OrderTerm,
   type TextbookAccount,
@@ -48,7 +47,7 @@ export function catalogOf([items, accounts, settings]: Awaited<ReturnType<typeof
 
 /**
  * 주문할 수 있는 달마다 **주문할 교재** — 주문 화면(page)과 서버 액션이 같은 것을 쓴다 (2026-10-27 Alan — "이제는 자동시스템이니 선택할 수 없게").
- * 내 반 교재 = 내 불라방 반이 듣는 시간의 과목 × 과정 (함께 듣는 반은 DB `term_section_includes`), 지난 주문에서 받은 것은 뺀다 (`orderPlan`).
+ * 내 반 교재 = 내 불라방 반이 듣는 시간의 과목 × 과정 (함께 듣는 반은 DB `term_section_includes`), 달마다 전부다 (`orderPlan`).
  * 화면은 이 목록을 그대로 보여 주고, 서버 액션은 화면이 보낸 교재가 이것과 같은지 본다 — 둘이 따로 계산하면 갈라진다.
  */
 export async function orderTermsOf(supabase: Client, orders: MyOrder[], myOrders: readonly MyTextbookOrder[], catalog: TextbookCatalog): Promise<OrderTerm[]> {
@@ -63,18 +62,7 @@ export async function orderTermsOf(supabase: Client, orders: MyOrder[], myOrders
       items: levelItems,
       accounts: catalog.accounts,
       settings: catalog.settings,
-      ownedItemIds: ownedItemIds(myOrders, t.termId),
     });
-    // 그 교재가 든 다른 달 주문을 아직 받았다고 누르지 않았나 — 그러면 "아래 내역에서 진행 단계를" 로 안내한다 (2026-11-30)
-    const ownedIds = new Set(guide.owned.map((i) => i.id));
-    const ownedPending = myOrders.some(
-      (o) =>
-        o.status !== "cancelled" &&
-        o.term_id !== t.termId &&
-        !o.received_at &&
-        Array.isArray(o.items) &&
-        o.items.some((i) => ownedIds.has(Number((i as { id?: unknown } | null)?.id))),
-    );
-    return { id: t.termId, label: termOrderLabel(t), ordered: orderedTerms.has(t.termId), ...orderPlan(guide, levelItems, { ownedPending }) };
+    return { id: t.termId, label: termOrderLabel(t), ordered: orderedTerms.has(t.termId), ...orderPlan(guide, levelItems) };
   });
 }

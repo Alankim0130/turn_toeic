@@ -167,18 +167,11 @@ describe("불라방 교재 주문 — 서버가 내 반 교재로 다시 본다 
     expect(orderCalls()).toHaveLength(0);
   });
 
-  it("지난 주문에서 다 받았으면 새로 주문할 교재가 없다", async () => {
+  it("지난 달 주문에 같은 교재가 있어도 이번 달 내 반 교재를 그대로 받는다 (2026-11-30 — 한 번 더 듣는 학생)", async () => {
     h.myOrders = [{ status: "shipped", term_id: 9, items: [{ id: 5 }, { id: 6 }] }];
-    const r = await submitTextbookOrder({}, form([5, 6]));
-    expect(r.error).toBe("새로 주문할 교재가 없어요.");
-    expect(orderCalls()).toHaveLength(0);
-  });
-
-  it("지난 주문에서 받은 한 권은 빼고 나머지 한 권만 받는다", async () => {
-    h.myOrders = [{ status: "confirmed", term_id: 9, items: [{ id: 5 }] }];
-    expect((await submitTextbookOrder({}, form([5, 6]))).error).toBe("내 반 교재가 바뀌었어요. 바뀐 교재를 확인하고 다시 주문해 주세요.");
-    expect(await submitTextbookOrder({}, form([6]))).toEqual({ ok: true, transfer: "attached" });
-    expect(orderCalls().map((c) => c.args.p_item_ids)).toEqual([[6]]);
+    expect((await submitTextbookOrder({}, form([6]))).error).toBe("내 반 교재가 바뀌었어요. 바뀐 교재를 확인하고 다시 주문해 주세요.");
+    expect(await submitTextbookOrder({}, form([5, 6]))).toEqual({ ok: true, transfer: "attached" });
+    expect(orderCalls().map((c) => c.args.p_item_ids)).toEqual([[5, 6]]);
   });
 
   it("내 반 교재를 정하지 못한 달(과목 칸이 빈 방학달 통짜 반)은 학생이 고른 교재를 그대로 보낸다", async () => {
