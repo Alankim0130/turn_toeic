@@ -147,3 +147,38 @@ export function planItemMove(
   }
   return out;
 }
+
+/**
+ * **폴더 순서** (2026-12-02 Alan — "강사게시판 이거 위치이동 가능하도록 해줘", 폴더 목록 화면을 보내며).
+ * 목록 줄마다 위 · 아래 단추와 PC 끌어 놓기가 같은 길로 간다 — 화면이 **바라는 순서 전체**(폴더 id 목록)를 보내고
+ * 서버가 그 게시판(RC · LC)의 폴더를 0 부터 다시 매겨 달라진 것만 고친다 (`folderOrderChanges`).
+ */
+export function moveFolderStep(ids: readonly number[], id: number, step: -1 | 1): number[] {
+  const at = ids.indexOf(id);
+  const to = at + step;
+  if (at < 0 || to < 0 || to >= ids.length) return [...ids];
+  const next = [...ids];
+  [next[at], next[to]] = [next[to], next[at]];
+  return next;
+}
+
+/** 끌어 놓기 — `id` 를 빼서 `target` 의 앞(`before`) · 뒤에 둔다. 자기 자리면 그대로 */
+export function moveFolderTo(ids: readonly number[], id: number, target: number, before: boolean): number[] {
+  if (id === target || !ids.includes(id) || !ids.includes(target)) return [...ids];
+  const rest = ids.filter((x) => x !== id);
+  const at = rest.indexOf(target) + (before ? 0 : 1);
+  return [...rest.slice(0, at), id, ...rest.slice(at)];
+}
+
+/**
+ * 바라는 순서(`wanted`) → 고칠 줄 `{ id, sort_order }`. **지금 폴더와 집합이 다르면 null** — 그 사이 누가 폴더를 더하거나 지웠다
+ * (옛 목록으로 매기면 새 폴더가 다른 폴더와 같은 번호를 받는다). 같은 id 가 두 번 있어도 null.
+ */
+export function folderOrderChanges(
+  current: readonly { id: number; sort_order: number }[],
+  wanted: readonly number[],
+): { id: number; sort_order: number }[] | null {
+  const was = new Map(current.map((f) => [f.id, f.sort_order]));
+  if (wanted.length !== was.size || new Set(wanted).size !== wanted.length || wanted.some((id) => !was.has(id))) return null;
+  return wanted.map((id, i) => ({ id, sort_order: i })).filter((f) => was.get(f.id) !== f.sort_order);
+}

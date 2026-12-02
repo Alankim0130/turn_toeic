@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
-import { folderNameError, nextSeq, splitRoundDates, termCellKey, termRoundKey, groupItemsBySeq, planItemMove } from "./teacher-board";
+import { folderNameError, nextSeq, splitRoundDates, termCellKey, termRoundKey, groupItemsBySeq, planItemMove, moveFolderStep, moveFolderTo, folderOrderChanges } from "./teacher-board";
 import { roundKey } from "./class-rounds";
 import { NAV_ADMIN, canEnterAdminPath } from "./site";
 
@@ -153,6 +153,16 @@ describe("서버 액션 · 메뉴", () => {
     expect(fn).toMatch(/revalidateBoard\(\);/);
   });
 
+  it("2026-12-02 폴더 목록에서 옮기기 — 바라는 순서 전체를 받아, 지금 폴더와 집합이 다르면 고치지 않고 · 바꾼 줄을 센다", () => {
+    const fn = actions.slice(actions.indexOf("async function writeFolderOrder"), actions.indexOf("/** 폴더 지우기"));
+    expect(fn).toMatch(/const changed = folderOrderChanges\(folders, wanted\(folders\.map\(\(f\) => f\.id\)\)\);\s*if \(!changed\) return \{ ok: false/);
+    expect(fn).toMatch(/\.update\(\{ sort_order: f\.sort_order \}\)\.eq\("id", f\.id\)\.select\("id"\)/);
+    expect(fn).toMatch(/r\.error \|\| !r\.data\?\.length/);
+    expect(fn).toMatch(/revalidateBoard\(\);/);
+    expect(fn).toMatch(/export async function reorderTeacherFolders\(subject: string, ids: number\[\]\)/);
+    expect(fn).toMatch(/ids\.every\(validId\)/);
+  });
+
   it("관리자 메뉴에 있고 조교에게는 열지 않는다", () => {
     const item = NAV_ADMIN.find((n) => n.href === "/admin/teacher-board");
     expect(item).toBeTruthy();
@@ -165,6 +175,38 @@ describe("작은 규칙", () => {
     expect(folderNameError("  ")).not.toBeNull();
     expect(folderNameError("가".repeat(61))).not.toBeNull();
     expect(folderNameError(" 문풀반 J(A) ")).toBeNull();
+  });
+
+  it("폴더 순서 — 한 칸 위 · 아래 / 끌어서 어느 줄 앞 · 뒤에 / 끝에서는 그대로", () => {
+    const ids = [1, 2, 3, 4];
+    expect(moveFolderStep(ids, 3, -1)).toEqual([1, 3, 2, 4]);
+    expect(moveFolderStep(ids, 3, 1)).toEqual([1, 2, 4, 3]);
+    expect(moveFolderStep(ids, 1, -1)).toEqual(ids);
+    expect(moveFolderStep(ids, 4, 1)).toEqual(ids);
+    expect(moveFolderStep(ids, 9, 1)).toEqual(ids);
+    expect(moveFolderTo(ids, 4, 1, true)).toEqual([4, 1, 2, 3]);
+    expect(moveFolderTo(ids, 1, 4, false)).toEqual([2, 3, 4, 1]);
+    expect(moveFolderTo(ids, 1, 3, true)).toEqual([2, 1, 3, 4]);
+    expect(moveFolderTo(ids, 2, 2, true)).toEqual(ids);
+    expect(moveFolderTo(ids, 2, 3, true)).toEqual(ids);
+    expect(moveFolderTo(ids, 2, 9, true)).toEqual(ids);
+    expect(ids).toEqual([1, 2, 3, 4]);
+  });
+
+  it("폴더 순서 저장 — 0 부터 다시 매겨 달라진 것만 · 그 사이 폴더가 더해지거나 지워졌으면(집합이 다르면) null", () => {
+    // 옛 순서 번호에 빈칸 · 겹침이 있어도 0 부터 다시 매긴다
+    const now = [{ id: 7, sort_order: 0 }, { id: 8, sort_order: 1 }, { id: 9, sort_order: 1 }];
+    expect(folderOrderChanges(now, [8, 7, 9])).toEqual([
+      { id: 8, sort_order: 0 },
+      { id: 7, sort_order: 1 },
+      { id: 9, sort_order: 2 },
+    ]);
+    expect(folderOrderChanges(now, [7, 8, 9])).toEqual([{ id: 9, sort_order: 2 }]);
+    expect(folderOrderChanges([{ id: 7, sort_order: 0 }, { id: 8, sort_order: 1 }], [7, 8])).toEqual([]);
+    expect(folderOrderChanges(now, [8, 7])).toBeNull();
+    expect(folderOrderChanges(now, [8, 7, 9, 10])).toBeNull();
+    expect(folderOrderChanges(now, [8, 7, 10])).toBeNull();
+    expect(folderOrderChanges(now, [8, 8, 9])).toBeNull();
   });
 
   it("새 자료 회차 = 마지막 다음 (끝 30)", () => {

@@ -19,7 +19,7 @@ import {
   type LinkInput,
 } from "@/lib/class-materials";
 import { ROUND_MAX, isRoundSet } from "@/lib/class-rounds";
-import { TEACHER_BOARD_BUCKET, TEACHER_BOARD_FOLDER, folderNameError, planItemMove, type MovingItem } from "@/lib/teacher-board";
+import { TEACHER_BOARD_BUCKET, TEACHER_BOARD_FOLDER, folderNameError, folderOrderChanges, moveFolderStep, planItemMove, type MovingItem } from "@/lib/teacher-board";
 import { readAll, readAllIn } from "@/lib/read-all";
 
 /**
@@ -95,7 +95,25 @@ export async function renameTeacherFolder(id: number, name: string): Promise<Tea
   return { ok: true };
 }
 
-/** 폴더 위치 바꾸기 — 한 칸 위(-1) · 아래(1). 같은 게시판 폴더를 0 부터 다시 매기고 달라진 것만 고친다 */
+/** 그 게시판(RC · LC) 폴더를 `wanted` 순서로 — 0 부터 다시 매겨 달라진 것만 고치고, 고친 줄을 센다 (RLS 는 오류 없이 0줄) */
+async function writeFolderOrder(supabase: Awaited<ReturnType<typeof createClient>>, subject: string, wanted: (ids: number[]) => number[]): Promise<TeacherBoardResult> {
+  const { data: folders, error } = await supabase
+    .from("teacher_folders")
+    .select("id, sort_order")
+    .eq("subject", subject)
+    .order("sort_order")
+    .order("id");
+  if (error || !folders) return { ok: false, error: errorMessage(error) };
+  const changed = folderOrderChanges(folders, wanted(folders.map((f) => f.id)));
+  if (!changed) return { ok: false, error: "그 사이 폴더가 더해지거나 지워졌어요. 새로고침한 뒤 다시 옮겨 주세요." };
+  if (changed.length === 0) return { ok: true };
+  const results = await Promise.all(changed.map((f) => supabase.from("teacher_folders").update({ sort_order: f.sort_order }).eq("id", f.id).select("id")));
+  revalidateBoard();
+  if (results.some((r) => r.error || !r.data?.length)) return { ok: false, error: "순서를 다 적지 못했어요. 새로고침한 뒤 다시 옮겨 주세요." };
+  return { ok: true };
+}
+
+/** 폴더 위치 바꾸기 — 고른 폴더 머리의 위(-1) · 아래(1) */
 export async function moveTeacherFolder(id: number, step: number): Promise<TeacherBoardResult> {
   const { profile } = await requireStaff();
   if (profile.test_role) return { ok: false, error: TESTING };
@@ -105,25 +123,21 @@ export async function moveTeacherFolder(id: number, step: number): Promise<Teach
   const { data: me, error: meError } = await supabase.from("teacher_folders").select("id, subject").eq("id", id).maybeSingle();
   if (meError) return { ok: false, error: errorMessage(meError) };
   if (!me) return { ok: false, error: "폴더를 찾을 수 없어요. 새로고침해 주세요." };
-  const { data: folders, error } = await supabase
-    .from("teacher_folders")
-    .select("id, sort_order")
-    .eq("subject", me.subject)
-    .order("sort_order")
-    .order("id");
-  if (error || !folders) return { ok: false, error: errorMessage(error) };
+  return writeFolderOrder(supabase, me.subject, (ids) => moveFolderStep(ids, id, step));
+}
 
-  const ids = folders.map((f) => f.id);
-  const at = ids.indexOf(id);
-  const to = at + step;
-  if (at < 0 || to < 0 || to >= ids.length) return { ok: true };
-  [ids[at], ids[to]] = [ids[to], ids[at]];
-  const was = new Map(folders.map((f) => [f.id, f.sort_order]));
-  const changed = ids.map((fid, i) => [fid, i] as const).filter(([fid, i]) => was.get(fid) !== i);
-  const results = await Promise.all(changed.map(([fid, i]) => supabase.from("teacher_folders").update({ sort_order: i }).eq("id", fid).select("id")));
-  revalidateBoard();
-  if (results.some((r) => r.error || !r.data?.length)) return { ok: false, error: "순서를 다 적지 못했어요. 새로고침한 뒤 다시 옮겨 주세요." };
-  return { ok: true };
+/**
+ * 폴더 목록에서 옮기기 (2026-12-02 Alan "강사게시판 이거 위치이동 가능하도록 해줘") — 줄의 위 · 아래 단추와 PC 끌어 놓기가 **바라는 순서 전체**를 보낸다.
+ * 지금 그 게시판의 폴더와 집합이 다르면(그 사이 더하거나 지웠다) 아무것도 고치지 않는다.
+ */
+export async function reorderTeacherFolders(subject: string, ids: number[]): Promise<TeacherBoardResult> {
+  const { profile } = await requireStaff();
+  if (profile.test_role) return { ok: false, error: TESTING };
+  if (subject !== "rc" && subject !== "lc") return { ok: false, error: "잘못된 요청이에요." };
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > 500 || !ids.every(validId)) return { ok: false, error: "잘못된 요청이에요." };
+
+  const supabase = await createClient();
+  return writeFolderOrder(supabase, subject, () => ids);
 }
 
 /** 폴더 지우기 — 안의 자료 · 파일 · 몇월에 쓰기도 함께. 저장소 파일 경로를 먼저 읽고, 못 읽으면 지우지 않는다 (2026-10-29 규칙) */

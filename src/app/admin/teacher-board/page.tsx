@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { Icon } from "@/components/ui/Icon";
 import { FilterTabs } from "@/components/admin/FilterTabs";
 import { AddFolderForm, FolderControls } from "@/components/admin/teacher-board/FolderTools";
+import { FolderList } from "@/components/admin/teacher-board/FolderList";
 import { FolderUses, type TermOption } from "@/components/admin/teacher-board/FolderUses";
 import { TeacherItemsPanel } from "@/components/admin/teacher-board/TeacherItemsPanel";
 import { readAll } from "@/lib/read-all";
@@ -18,7 +19,7 @@ export const metadata: Metadata = { title: "강사 자료 게시판", robots: { 
 /**
  * **강사 자료 게시판** (2026-11-03 Alan — "850반 자료는 매달 바뀌기 때문에 한번에 정리를 쫙 해놓고 원하는 과정의 자료를 오픈하는 형태 …
  * 폴더를 여러개 만들고 한 폴더를 클릭해서 수업자료를 여러개 만들어 놓고, 그걸 몇월 수업자료로 사용하고 싶다고 하면 그 자료들이 학생들에게 오픈").
- * 위 줄 RC 강사게시판 · LC 강사게시판(`?subject=`), 왼쪽 폴더 목록, 오른쪽 고른 폴더(`?folder=`) — 이름 · 위치 · 지우기, **몇월 수업자료로 쓰기**,
+ * 위 줄 RC 강사게시판 · LC 강사게시판(`?subject=`), 왼쪽 폴더 목록(줄마다 위 · 아래, PC 는 끌어 놓기 — `FolderList`), 오른쪽 고른 폴더(`?folder=`) — 이름 · 위치 · 지우기, **몇월 수업자료로 쓰기**,
  * 회차별 자료. 휴대폰은 폴더를 고르면 목록 대신 그 폴더만 보인다 (`← 폴더 목록`).
  * 강사 · 관리자만 — 조교 화면이 아니다 (등급 체계 9-1). 규칙은 `src/lib/teacher-board.ts`.
  */
@@ -102,31 +103,22 @@ export default async function TeacherBoardPage({ searchParams }: { searchParams:
       <div className="grid gap-5 lg:grid-cols-[minmax(0,19rem)_minmax(0,1fr)]">
         {/* 폴더 목록 — 휴대폰에서는 폴더를 고르면 숨는다 */}
         <aside className={cn("space-y-3", folder && "hidden lg:block")} aria-label={`${BOARD_LABEL[subject]} 폴더`}>
-          <ul className="card divide-y divide-line overflow-hidden">
-            {list.map((f) => {
+          <FolderList
+            key={`list-${subject}`}
+            subject={subject}
+            folders={list.map((f) => {
               const fu = usesOf(f.id);
-              const active = f.id === folder?.id;
-              return (
-                <li key={f.id}>
-                  <Link
-                    href={listHref(f.id)}
-                    aria-current={active ? "page" : undefined}
-                    className={cn("flex items-center gap-3 px-4 py-3 transition hover:bg-surface", active && "bg-brand-50")}
-                  >
-                    <Icon name="download" size={20} />
-                    <span className="min-w-0 flex-1">
-                      <span className={cn("block font-bold leading-snug text-ink [overflow-wrap:anywhere]", active && "text-brand-700")}>{f.name}</span>
-                      <span className="mt-0.5 block text-xs text-slate">
-                        {countOf(f.id) == null ? "자료 수를 읽지 못했어요" : `자료 ${countOf(f.id)}개`}
-                        {fu.length > 0 && <> · {fu.map((u) => `${u.term?.month ?? "?"}월 ${u.level} ${u.book_set}`).join(" · ")}</>}
-                      </span>
-                    </span>
-                  </Link>
-                </li>
-              );
+              const count = countOf(f.id);
+              return {
+                id: f.id,
+                name: f.name,
+                href: listHref(f.id),
+                meta: [count == null ? "자료 수를 읽지 못했어요" : `자료 ${count}개`, ...fu.map((u) => `${u.term?.month ?? "?"}월 ${u.level} ${u.book_set}`)].join(" · "),
+              };
             })}
-            {list.length === 0 && <li className="px-4 py-6 text-center text-sm text-slate">아직 폴더가 없어요. 아래에서 폴더를 더해 주세요.</li>}
-          </ul>
+            activeId={folder?.id ?? null}
+            disabled={testing}
+          />
           {!testing && <AddFolderForm key={subject} subject={subject} label={BOARD_LABEL[subject]} />}
         </aside>
 
