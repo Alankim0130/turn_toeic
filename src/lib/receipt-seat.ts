@@ -228,11 +228,13 @@ function seatMonth(s: ReceiptSeat): number | null {
  */
 export function replacedByUpload(old: ReceiptSeat, next: ReceiptSeat): boolean {
   if (sameCapture(old, next)) return true;
-  if (!seatKnown(old)) {
-    const a = seatMonth(old);
-    const b = seatMonth(next);
-    return !(a != null && b != null && a !== b);
-  }
+  // **다른 달 수강증이 확실하면 둘 다 둔다** — 반(그 달) · 받아 둔 달 · 적힌 수강월 중 하나로 달을 안다.
+  // 2026-12-08 1월 등록 준비 점검: 12월 반에 맞춰 둔 확인 중 수강증이 수강월만 못 읽었으면 그림 칸(달 모름)이 1월 수강증과 겹친다고 보여
+  // 1월 수강증을 올리는 순간 12월 수강증이 지워졌다 — 다음 달 일이 이번 달 등록을 건드리면 안 된다 (Alan "현재달에 영향 … 절대로 안돼")
+  const a = seatMonth(old);
+  const b = seatMonth(next);
+  if (a != null && b != null && a !== b) return false;
+  if (!seatKnown(old)) return true;
   return sameSeat(old, next) === true;
 }
 

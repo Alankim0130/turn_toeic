@@ -14,7 +14,7 @@ import { isStaff, requireCrew } from "@/lib/auth";
 import { RETENTION_LABEL } from "@/lib/receipt-retention";
 import { blockerLines } from "@/lib/auto-approve";
 import { heldMonth as heldMonthOf } from "@/lib/verify-decision";
-import { preselectForApproval } from "@/lib/final-assignment";
+import { preselectForApproval, receiptMonthOf } from "@/lib/final-assignment";
 import { getProfileNames, getStaffPhones } from "../../_lib/profile-names";
 import { missingClassOf } from "@/lib/missing-class";
 import { KIND_CHOICE_LABEL, kindOfSections } from "@/lib/enroll-options";
@@ -205,8 +205,10 @@ export default async function VerificationDetailPage({
   const preselected = preselectForApproval({
     suggested: requested,
     existing: mine,
-    selectable: (sections ?? []).map((s) => ({ id: s.id, term_id: s.term_id })),
+    selectable: (sections ?? []).map((s) => ({ id: s.id, term_id: s.term_id, month: s.term?.month ?? null })),
     today,
+    // 수강증의 달을 알면 그 달 반만 체크한다 — 1월 수강증에 지금 듣는 12월 반이 체크돼 있지 않게 (2026-12-08)
+    receiptMonth: receiptMonthOf(v.parsed, v.candidates),
   });
   const currentLabels = mine.filter((e) => e.closes_at >= today).map((e) => e.label);
   // 이미 그 달 반에 배정돼 있다 — 새로 승인하면 등록이 두 건 생긴다 (2026-09-22). 정정 요청은 아래 안내가 따로 있다

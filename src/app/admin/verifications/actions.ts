@@ -8,6 +8,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { AUTO_VERIFY_KEY } from "@/lib/auto-verify";
 import { rematchHeldVerifications } from "@/lib/rematch-held";
 import { approveVerificationWith } from "@/lib/approve-verification";
+import { receiptMonthMismatch, receiptMonthOf } from "@/lib/final-assignment";
 import { sendTextbookNotice } from "@/lib/textbook-guide";
 import { assignableError } from "@/lib/enrollment-window";
 import { todayKST } from "@/lib/utils";
@@ -38,11 +39,23 @@ export async function approveVerification(_prev: ActionState, formData: FormData
   if (sectionIds.length === 0) return { error: "배정할 반을 1개 이상 선택해 주세요." };
 
   const admin = createAdminClient();
-  const { data: ver } = await admin.from("enrollment_verifications").select("id, user_id, result").eq("id", id).single();
+  const { data: ver } = await admin.from("enrollment_verifications").select("id, user_id, result, parsed, candidates").eq("id", id).single();
   if (!ver) return { error: "검증 기록을 찾을 수 없습니다." };
   if (ver.result === "approved") return { error: "이미 승인된 기록입니다. 정정은 아래 배정 수정에서 해 주세요." };
   // 조교는 자기 수강증을 스스로 승인하지 못한다 (2026-10-09 보안 검토 — 조교는 학생 모드에서 수강증을 올릴 수 있어, 아무 그림이나 올리고 원하는 반에 스스로 들어가는 길이었다)
   if (ver.user_id === user.id && !isStaff(profile.role)) return { error: "자기 수강증은 승인할 수 없어요. 강사 · 관리자에게 부탁해 주세요." };
+
+  // 수강증과 다른 달 반으로는 승인하지 않는다 — 1월 수강증을 12월 반으로 승인하면 지금 듣는 12월 배정이 옮겨진다 (2026-12-08, `receiptMonthMismatch`).
+  // 반의 달을 못 읽으면 승인하지 않는다 (읽기 오류를 "같은 달" 로 판정하지 않는다)
+  const receiptMonth = receiptMonthOf(ver.parsed, ver.candidates);
+  if (receiptMonth != null) {
+    const { data: picked, error: pickedError } = await admin.from("class_sections").select("id, term:terms(month)").in("id", sectionIds);
+    if (pickedError || !picked || picked.length !== sectionIds.length) return { error: "고른 반을 읽지 못했어요. 새로고침한 뒤 다시 시도해 주세요." };
+    const months = picked.map((s) => (s.term as { month?: number } | null)?.month ?? null);
+    if (months.some((m) => m == null)) return { error: "고른 반의 달을 읽지 못했어요. 새로고침한 뒤 다시 시도해 주세요." };
+    const mismatch = receiptMonthMismatch(receiptMonth, months);
+    if (mismatch) return { error: mismatch };
+  }
 
   // 승인 본체는 OCR 자동 승인과 같은 함수다 (src/lib/approve-verification.ts).
   // 스태프가 직접 고른 반은 **그 달의 최종 배정**이다 (2026-09-23 Alan) — 이미 그 반에 있어도 막지 않고 옮겨 온다

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planManualApproval, preselectForApproval } from "./final-assignment";
+import { planManualApproval, preselectForApproval, receiptMonthMismatch, receiptMonthOf } from "./final-assignment";
 
 // 9월 기수(term 9) · 10월 기수(term 10). 알런 계정의 실제 모양: 스태프 배정으로 9월 650 주5일 10:00~12:10 (97 화목금 · 105 월수금)
 const SEPT = 9;
@@ -111,5 +111,58 @@ describe("승인 화면에 미리 체크해 둘 반", () => {
       ...mine,
     ];
     expect(preselectForApproval({ suggested: [], existing: both, selectable: sel, today: "2026-09-23" })).toEqual([97, 105]);
+  });
+});
+
+describe("2026-12-08 다음 달 수강증은 이번 달 배정을 건드리지 않는다 (Alan \"현재달에 영향 … 절대로 안돼\")", () => {
+  // 12월 기수(term 12, 지금 수강 중) · 1월 기수(term 1, 개강 전)
+  const DEC = 12;
+  const JAN = 1;
+  const sel = [
+    { id: 501, term_id: DEC, month: 12 },
+    { id: 502, term_id: DEC, month: 12 },
+    { id: 601, term_id: JAN, month: 1 },
+  ];
+  const mine = [
+    { section_id: 501, term_id: DEC, opens_at: "2026-12-02", closes_at: "2026-12-31" },
+    { section_id: 502, term_id: DEC, opens_at: "2026-12-02", closes_at: "2026-12-31" },
+  ];
+
+  it("1월 수강증을 열면 지금 듣는 12월 반을 체크해 두지 않는다 — 1월 반이 없으면 아무것도 체크하지 않는다", () => {
+    expect(preselectForApproval({ suggested: [], existing: mine, selectable: sel, today: "2026-12-10", receiptMonth: 1 })).toEqual([]);
+    expect(preselectForApproval({ suggested: [601], existing: mine, selectable: sel, today: "2026-12-10", receiptMonth: 1 })).toEqual([601]);
+    expect(preselectForApproval({ suggested: [], existing: mine, selectable: sel.filter((s) => s.month === 12), today: "2026-12-10", receiptMonth: 1 })).toEqual([]);
+  });
+
+  it("12월 수강증 · 달을 모르는 수강증은 예전처럼 지금 수강 중인 달의 배정을 체크해 둔다", () => {
+    expect(preselectForApproval({ suggested: [], existing: mine, selectable: sel, today: "2026-12-10", receiptMonth: 12 })).toEqual([501, 502]);
+    expect(preselectForApproval({ suggested: [], existing: mine, selectable: sel, today: "2026-12-10", receiptMonth: null })).toEqual([501, 502]);
+  });
+
+  it("수강증의 달 — 받아 둔 달 · 다시 맞춘 달 · 배지 · 개강일 달 순서", () => {
+    expect(receiptMonthOf({ courseMonth: 12 }, { hold: 1 })).toBe(1);
+    expect(receiptMonthOf({ courseMonth: 12 }, { heldFor: 1 })).toBe(1);
+    expect(receiptMonthOf({ courseMonth: 1, startMonth: 12 }, null)).toBe(1);
+    expect(receiptMonthOf({ startMonth: 1 }, {})).toBe(1);
+    expect(receiptMonthOf(null, null)).toBeNull();
+    expect(receiptMonthOf({ courseMonth: 13 }, { hold: "1" })).toBeNull();
+  });
+
+  it("고른 반이 수강증과 다른 달이면 승인을 막는다 — 같은 달 · 달을 모르는 수강증은 막지 않는다", () => {
+    expect(receiptMonthMismatch(1, [12, 12])).toContain("1월 수강증이에요");
+    expect(receiptMonthMismatch(1, [1, 12])).toContain("고른 반: 12월");
+    expect(receiptMonthMismatch(1, [1, 1])).toBeNull();
+    expect(receiptMonthMismatch(null, [12])).toBeNull();
+  });
+
+  it("승인 액션이 그 검사를 배정보다 먼저 한다 — 반의 달을 못 읽으면 승인하지 않는다", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("src/app/admin/verifications/actions.ts", "utf8");
+    const fn = src.slice(src.indexOf("export async function approveVerification"), src.indexOf("export async function rejectVerification"));
+    expect(fn).toMatch(/const receiptMonth = receiptMonthOf\(ver\.parsed, ver\.candidates\);/);
+    expect(fn).toMatch(/if \(months\.some\(\(m\) => m == null\)\) return \{ error:/);
+    expect(fn.indexOf("receiptMonthMismatch(")).toBeLessThan(fn.indexOf("approveVerificationWith("));
+    const page = readFileSync("src/app/admin/verifications/[id]/page.tsx", "utf8");
+    expect(page).toMatch(/receiptMonth: receiptMonthOf\(v\.parsed, v\.candidates\)/);
   });
 });

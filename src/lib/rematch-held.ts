@@ -14,6 +14,7 @@ import { notifyStaff } from "./push";
 import { sendTextbookNotice } from "./textbook-guide";
 import { planClassChangeFor } from "./class-change-db";
 import { classChangeLog } from "./class-change";
+import { readAll } from "./read-all";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -41,18 +42,22 @@ const asRecord = (v: Json | null): Record<string, unknown> => (v && typeof v ===
 export async function rematchHeldVerifications(admin: Admin, opts: { notify?: boolean } = {}): Promise<RematchSummary> {
   const summary: RematchSummary = { waiting: 0, approved: 0, review: 0 };
   try {
-    const { data: held, error } = await admin
-      .from("enrollment_verifications")
-      .select("id, user_id, parsed, candidates, file_hash")
-      .is("result", null)
-      .not("candidates->hold", "is", null)
-      .order("created_at")
-      .limit(200);
-    if (error) {
-      console.error(`[verify] 받아 둔 예비 접수를 읽지 못했어요: ${error.message}`);
-      return summary;
-    }
-    if (!held || held.length === 0) return summary;
+    // 받아 둔 것을 **다 읽는다** (예전에는 오래된 200건만) — 아직 반이 없는 것(다음다음 달 · 그 달에 안 여는 과정)은 건너뛰고 기다리므로,
+    // 그런 것이 200건 앞에 쌓이면 뒤에 올린 1월 수강증은 반이 열려도 영영 다시 맞춰지지 않았다 (2026-12-08 1월 등록 준비 점검).
+    // 기다리는 것은 DB 를 더 부르지 않아 다 읽어도 무겁지 않다. 일부만 읽혔으면 읽힌 것만 맞추고 나머지는 다음에 (다시 맞추기는 몇 번 돌아도 같다)
+    const read = await readAll<{ id: number; user_id: string; parsed: Json | null; candidates: Json | null; file_hash: string | null }>((from, to, count) =>
+      admin
+        .from("enrollment_verifications")
+        .select("id, user_id, parsed, candidates, file_hash", count ? { count: "exact" } : undefined)
+        .is("result", null)
+        .not("candidates->hold", "is", null)
+        .order("created_at")
+        .order("id")
+        .range(from, to),
+    );
+    if (!read.ok) console.error(`[verify] 받아 둔 예비 접수를 다 읽지 못했어요 — 읽힌 ${read.rows.length}건만 다시 맞춰요`);
+    const held = read.rows;
+    if (held.length === 0) return summary;
 
     const [sections, auto, twoWeekSlots] = await Promise.all([fetchOpenEnrollSections(admin), readAutoVerify(admin), fetchTwoWeekSlots(admin)]);
     // 2주완성이 열리는 자리 (2026-10-05) — 기간 숫자를 못 읽은 한 달 수강증은 그 자리면 사람이 본다 (한 달 반이 먼저 열려도)

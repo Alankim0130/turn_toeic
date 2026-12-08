@@ -68,10 +68,16 @@ export function planManualApproval(input: {
 export function preselectForApproval(input: {
   suggested: number[];
   existing: { section_id: number; term_id: number; closes_at: string; opens_at: string }[];
-  selectable: { id: number; term_id: number }[];
+  selectable: { id: number; term_id: number; month?: number | null }[];
   today: string;
+  /** 수강증의 달 (`receiptMonthOf`) — 알면 그 달 반만 체크한다. 그 달 반이 없으면 아무것도 체크하지 않는다 (2026-12-08) */
+  receiptMonth?: number | null;
 }): number[] {
-  const termOf = new Map(input.selectable.map((s) => [s.id, s.term_id]));
+  // 수강증의 달을 알면 다른 달 반은 고를 수 없다 — 1월 수강증을 열었을 때 지금 듣는 12월 반이 체크돼 있으면
+  // 그대로 승인하는 순간 12월 배정이 1월 수강증으로 옮겨진다 (2026-12-08 1월 등록 준비 점검, Alan "현재달에 영향 … 절대로 안돼")
+  const month = input.receiptMonth ?? null;
+  const selectable = month == null ? input.selectable : input.selectable.filter((s) => s.month == null || s.month === month);
+  const termOf = new Map(selectable.map((s) => [s.id, s.term_id]));
   const suggested = input.suggested.filter((id) => termOf.has(id));
   const alive = input.existing.filter((e) => e.closes_at >= input.today && termOf.has(e.section_id));
   // 어느 달인가: 제안이 있으면 그 달, 없으면 지금 수강 중인 달 → 곧 시작하는 달
@@ -81,4 +87,27 @@ export function preselectForApproval(input: {
   if (term === undefined) return [];
   const fromExisting = alive.filter((e) => e.term_id === term).map((e) => e.section_id);
   return [...new Set([...suggested.filter((id) => termOf.get(id) === term), ...fromExisting])];
+}
+
+/**
+ * 수강증의 달 — 받아 둔 달(`hold`) · 받아 뒀다 다시 맞춘 달(`heldFor`) · 배지(`NN월 과정`) · 개강일 달 순서. 모르면 null.
+ * 승인 화면이 그 달 반만 체크하고(`preselectForApproval`), 승인이 다른 달 반을 막는다(`receiptMonthMismatch`).
+ */
+export function receiptMonthOf(parsed: unknown, candidates: unknown): number | null {
+  const month = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 12 ? v : null);
+  const c = candidates && typeof candidates === "object" ? (candidates as { hold?: unknown; heldFor?: unknown }) : {};
+  const p = parsed && typeof parsed === "object" ? (parsed as { courseMonth?: unknown; startMonth?: unknown }) : {};
+  return month(c.hold) ?? month(c.heldFor) ?? month(p.courseMonth) ?? month(p.startMonth);
+}
+
+/**
+ * 고른 반이 수강증과 다른 달이면 막는 말 (같으면 null). **다음 달 수강증이 이번 달 배정을 바꾸면 안 된다** (2026-12-08 Alan —
+ * "이번달에도 수업을 진행하고 있고, 학생들이 이용중이니깐"). 승인은 고른 반이 그 달의 최종 배정이라(`final`) 1월 수강증을 12월 반으로
+ * 승인하면 지금 듣는 12월 배정이 그 수강증의 등록으로 옮겨지고 1월 배정은 생기지 않는다. 수강월을 잘못 읽었으면 반려하고 다시 받는다.
+ */
+export function receiptMonthMismatch(receiptMonth: number | null, sectionMonths: readonly (number | null | undefined)[]): string | null {
+  if (receiptMonth == null) return null;
+  const others = [...new Set(sectionMonths.filter((m): m is number => typeof m === "number" && m !== receiptMonth))];
+  if (others.length === 0) return null;
+  return `${receiptMonth}월 수강증이에요 — ${receiptMonth}월 반을 골라 주세요 (고른 반: ${others.map((m) => `${m}월`).join(" · ")}). ${receiptMonth}월 반이 아직 없으면 반을 연 뒤 승인해 주세요. 수강월을 잘못 읽은 수강증이면 반려하고 다시 올려 달라고 해 주세요.`;
 }

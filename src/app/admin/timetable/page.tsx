@@ -27,6 +27,7 @@ import {
   type YM,
 } from "@/lib/timetable-month";
 import { autoOpensMonth } from "@/lib/month-open";
+import { inTerm } from "@/lib/term-window";
 import { bundleHours, createMonthTimetable, deleteTimetableSlot, saveTimetableLevelNote, saveTimetableSlot } from "./actions";
 
 export const metadata: Metadata = { title: "시간표 설정", robots: { index: false } };
@@ -68,7 +69,7 @@ export default async function AdminTimetablePage({ searchParams }: { searchParam
       .order("start_time")
       .order("end_time"),
     supabase.from("courses").select("id, name, program, target_score").eq("is_active", true),
-    supabase.from("terms").select("id").eq("year", ym.y).eq("month", ym.m).maybeSingle(),
+    supabase.from("terms").select("id, year, month, enrollment_opens_at, closes_at").eq("year", ym.y).eq("month", ym.m).maybeSingle(),
   ]);
   // 이 달 반 — 줄마다 "이 달 반 N개" (지울 수 있는지 · 고치면 몇 개에 적용되는지)
   const { data: sectionRows } = term
@@ -90,6 +91,9 @@ export default async function AdminTimetablePage({ searchParams }: { searchParam
     sectionCount.set(k, (sectionCount.get(k) ?? 0) + 1);
   }
   const usedBy = (r: SlotRow) => sectionCount.get(`${r.level}|${r.program}|${slotLabelOf(r)}`) ?? 0;
+  // **지금 수업 중인 달** (개강일~종강일 안) — 여기서 고치면 지금 듣는 학생의 반이 바로 바뀐다. 저장마다 체크를 한 번 더 받는다 (2026-12-08 Alan —
+  // 다음 달을 준비하다 "현재달에 영향을 미친것 같은데, 절대로 안돼! 이번달에도 수업을 진행하고 있고, 학생들이 이용중이니깐". 이 화면은 이번 달로 열린다)
+  const live = !!term && inTerm(today, term);
   const missingRows = slots.filter((r) => missingOf(kinds.get(r.id)!, r).length > 0).length;
 
   // 카드 제목: 점수보장반은 레벨 숫자, 스파르타는 강좌 이름의 짧은 이름 (`650 중급속성` · 합반은 `650+750 속성반`) — 이름은 courses 한곳
@@ -174,6 +178,16 @@ export default async function AdminTimetablePage({ searchParams }: { searchParam
             </Link>
           ))}
         </div>
+      )}
+
+      {live && (
+        <Alert kind="warning" title={`지금 수업 중인 달이에요 — ${ymLabel(ym)}`} className="mb-5">
+          여기서 고치면 지금 듣는 학생들의 반(과목 · 과정 · 시간 · 담당 강사 · 교재 · 불라방 · 출석)이 바로 바뀌어요. 그래서 저장할 때마다 &lsquo;수업 중인 달을 고쳐요&rsquo; 에 체크해야 저장돼요.{" "}
+          다음 달을 준비하는 중이면{" "}
+          <Link href={href(next)} className="font-bold underline underline-offset-2">
+            {next.m}월 시간표로 가기 ›
+          </Link>
+        </Alert>
       )}
 
       <div className="mb-5 rounded-xl2 border border-brand-200 bg-brand-50/60 p-4 text-sm text-ink-soft">
@@ -292,6 +306,7 @@ export default async function AdminTimetablePage({ searchParams }: { searchParam
                               title={title}
                               monthKey={key}
                               used={usedBy(it.row)}
+                              live={live}
                             />
                           ),
                         )}
@@ -308,6 +323,7 @@ export default async function AdminTimetablePage({ searchParams }: { searchParam
                           <TimeRange label={`${title} 새 시간대`} />
                           <div className="flex flex-1 items-center justify-between gap-3">
                             {program === "twoweek" ? <span /> : <RecordedCheck />}
+                            {live && <LiveConfirm />}
                             <button type="submit" className="btn-primary whitespace-nowrap !px-4 !py-2">시간대 더하기</button>
                           </div>
                         </div>
@@ -401,7 +417,17 @@ const KIND_NOTE: Record<SlotKind, string> = {
   twoweek: "같은 레벨 수업 앞 절반",
 };
 
-function SlotRowForm({ row, kind, title, monthKey, used }: { row: Row; kind: SlotKind; title: string; monthKey: string; used: number }) {
+/** 수업 중인 달을 고칠 때의 체크 — 브라우저가 먼저 막고(required) 서버가 한 번 더 본다 (`saveTimetableSlot`, 2026-12-08) */
+function LiveConfirm() {
+  return (
+    <label className="flex items-center gap-1.5 whitespace-nowrap text-xs font-bold text-red-700">
+      <input type="checkbox" name="confirm_live" required className="size-4 accent-red-600" />
+      수업 중인 달을 고쳐요
+    </label>
+  );
+}
+
+function SlotRowForm({ row, kind, title, monthKey, used, live }: { row: Row; kind: SlotKind; title: string; monthKey: string; used: number; live: boolean }) {
   const label = slotLabelOf(row);
   const name = `${title} ${label}`;
   const missing = missingOf(kind, row);
@@ -443,6 +469,7 @@ function SlotRowForm({ row, kind, title, monthKey, used }: { row: Row; kind: Slo
           ) : (
             <RecordedCheck defaultChecked={row.ttf_recorded} />
           )}
+          {live && <LiveConfirm />}
           <button type="submit" className="btn-secondary whitespace-nowrap !px-4 !py-2">저장</button>
         </div>
       </form>

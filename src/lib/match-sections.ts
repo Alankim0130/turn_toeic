@@ -129,6 +129,12 @@ export function matchSections(
   if (parsed.program === "score" && parsed.levels.length > 1) {
     return { result: { kind: "ambiguous", reason: `레벨 숫자가 여러 개 읽혔어요 (${parsed.levels.join(", ")})` }, log };
   }
+  // 속성반 수강증에 **650 과 750 이 함께** 있으면 합반 속성반(650+750, `combo`)일 수 있다 — 앞 숫자로 650 중급속성 반에 넣지 않고 사람이 본다
+  // (2026-12-08 1월 등록 준비 점검 — 합반 실물 수강증을 아직 못 봐 자동 대조에 넣지 않았다, `d1-section-access.md` 합반 속성반).
+  // 다른 짝(650 + 850 처럼 겹치는 반을 함께 듣는 속성반)은 예전처럼 막지 않는다
+  if (parsed.program === "sparta" && parsed.levels.includes(650) && parsed.levels.includes(750)) {
+    return { result: { kind: "ambiguous", reason: `속성반 수강증에 650 · 750 이 함께 있어요 — 650+750 합반이면 합반 반을 골라 주세요` }, log };
+  }
 
   if (byKey.length === 0) {
     const programName = parsed.program === "sparta" ? "프리미어반" : parsed.program === "twoweek" ? "2주완성" : "";

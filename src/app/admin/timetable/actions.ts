@@ -18,6 +18,7 @@ import {
 } from "@/lib/timetable-month";
 import { blockContains } from "@/lib/time-blocks";
 import { todayKST } from "@/lib/utils";
+import { inTerm } from "@/lib/term-window";
 import { autoOpenMessage } from "@/lib/month-open";
 import { autoOpenMonth, draftMonthTimetable } from "@/app/admin/sections/_lib/open-month";
 
@@ -137,6 +138,18 @@ export async function saveTimetableSlot(formData: FormData) {
   const slot = parsed.slot;
 
   const supabase = await createClient();
+  // 지금 수업 중인 달이면 체크를 받아야 저장한다 — 다음 달을 준비하다 이번 달을 고치지 않게 (2026-12-08 Alan "현재달에 영향 … 절대로 안돼").
+  // 기수를 못 읽으면 저장하지 않는다 (수업 중이 아니라고 짐작하지 않는다)
+  const { data: liveTerm, error: termError } = await supabase
+    .from("terms")
+    .select("id, year, month, enrollment_opens_at, closes_at")
+    .eq("year", slot.year)
+    .eq("month", slot.month)
+    .maybeSingle();
+  if (termError) done(month, { error: "이 달 기수를 읽지 못했어요. 새로고침한 뒤 다시 시도해 주세요." });
+  if (liveTerm && inTerm(todayKST(), liveTerm) && str(formData, "confirm_live") !== "on") {
+    done(month, { error: `${slot.month}월은 지금 수업 중인 달이라 저장하지 않았어요 — 고치면 지금 듣는 학생들의 반이 바로 바뀌어요. 정말 이 달을 고치려면 '수업 중인 달을 고쳐요' 에 체크한 뒤 저장해 주세요.` });
+  }
   const group = await loadGroup(supabase, slot.year, slot.month, slot.level, slot.program);
   const before = id ? group.find((r) => r.id === id) : null;
   if (id && !before) done(month, { error: "시간대를 찾을 수 없어요. 새로고침한 뒤 다시 시도해 주세요." });

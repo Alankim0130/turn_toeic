@@ -61,6 +61,18 @@ describe("수강증 자리 — 단과 두 개는 다른 강좌, 같은 시간은
     expect(replacedByUpload(seatOfRow(held, sections), seat(7))).toBe(true);
   });
 
+  it("2026-12-08 — 이번 달 반에 맞춰 둔 확인 중 수강증은 수강월을 못 읽었어도 다음 달 수강증이 지우지 않는다 (같은 시간이어도)", () => {
+    // 10월 월수금 10:00 반에 맞춰 둔 수강증 — 그림의 수강월은 못 읽었다 (그림 칸은 달 모름)
+    const octPending = seatOfRow({ requested_section_ids: [], candidates: { result: { kind: "match", sectionIds: [1] } }, parsed: { time: { timeBlock: "10:00~11:00" }, tracks: ["mwf"] } }, sections);
+    expect(octPending.month).toBe(10);
+    const novUpload = seatOfRow({ parsed: { time: { timeBlock: "10:00~11:00" }, tracks: ["mwf"], courseMonth: 11 } }, sections);
+    expect(replacedByUpload(octPending, novUpload)).toBe(false);
+    // 같은 달 수강증을 다시 올리면 예전처럼 바꿔 넣는다
+    expect(replacedByUpload(octPending, seat(1))).toBe(true);
+    // 새 것의 달을 모르면 예전처럼 시간으로 견준다
+    expect(replacedByUpload(octPending, seatOfRow({ parsed: { time: { timeBlock: "10:00~11:00" }, tracks: ["mwf"] } }, sections))).toBe(true);
+  });
+
   it("무엇인지 모르는 옛 수강증(못 읽음)은 예전처럼 바꿔 넣지만 · 승인으로 닫지는 않는다", () => {
     const unread = seatOfRow({ requested_section_ids: [], candidates: null, parsed: null }, sections);
     expect(unread).toMatchObject({ sectionIds: [], slots: null });
