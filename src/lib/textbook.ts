@@ -248,6 +248,26 @@ export function itemsForBooks(items: TextbookItem[], keys: readonly BookKey[]): 
   return { items: [...found.values()].sort(bySort), missing };
 }
 
+/** 반별 교재 점검 한 줄 — 그 반 학생이 주문할 교재 자리 · 정하지 못함 · 등록 안 된 자리 */
+export type ClassBookRow = { id: number; keys: BookKey[]; unknown: boolean; missing: BookKey[] };
+
+/**
+ * **반별 교재 점검** (2026-12-08 Alan — 1월 방학 등록을 앞두고 "반편성에 항상 기반을 둬서 불라방 교재주문 … 교재 배송 주문 실수 안 일어나도록").
+ * 반마다 학생 주문 화면과 **같은 계산**(`booksForSections` → `itemsForBooks`)으로 주문할 교재를 낸다 — 교재 · 입금 계좌 설정이 그린다.
+ * 정하지 못한 반(시간표의 과목 · 과정이 빔)과 등록 안 된 자리가 있으면 그 반 학생은 주문하지 못한다(`orderPlan`) — 등록 시작 전에 여기서 본다.
+ */
+export function classBookCheck(
+  sectionIds: readonly number[],
+  includes: ReadonlyMap<number, readonly number[]>,
+  sections: ReadonlyMap<number, BookSection>,
+  items: TextbookItem[],
+): ClassBookRow[] {
+  return sectionIds.map((id) => {
+    const { keys, unknown } = booksForSections([id], includes, sections);
+    return { id, keys, unknown, missing: itemsForBooks(items, keys).missing };
+  });
+}
+
 export type TextbookGuide = {
   /** 내 반 교재 자리 */
   books: BookKey[];
@@ -293,33 +313,39 @@ export function guideReady(g: TextbookGuide): boolean {
 
 /**
  * 주문 화면 한 달의 교재 — **고르는 칸이 없다** (2026-10-27 Alan — "이제는 자동시스템이니 선택할 수 없게, 본인 레벨에 맞는 교재만 딱 보이도록").
- *   - locked: 내 반 교재(`textbookGuide` 의 picked — 듣는 시간의 과목 × 과정, 달마다 전부)를 **그대로** 주문한다.
- *     학생은 더하지도 빼지도 못하고, 서버 액션이 같은 계산으로 다시 본다. 비어 있으면(강사가 아직 등록하지 않았다) 주문하지 않는다
- *   - 내 반 교재를 정하지 못했으면(`unknown` — 방학달 통짜 반처럼 과목 칸이 빈 반) 예전처럼 **학생이 직접 고른다**(locked false, 내 레벨 + 모든 레벨).
- *     짐작해서 채우지 않는다 — 방학달 교재 규칙은 그 달이 오면 Alan 에게 묻는다
- * 2026-10-02 ~ 10-27 에는 내 반 교재를 미리 골라 두기만 하고 학생이 체크를 바꿀 수 있었다 (`orderPreset`).
+ * **늘 반 편성에서 정한다** (2026-12-08 Alan — "반편성에 항상 기반을 둬서 불라방 교재주문을 할 수 있으면 좋겠어 … 교재 배송 주문 실수 안 일어나도록"):
+ *   - 내 반 교재(`textbookGuide` 의 picked — 듣는 시간의 과목 × 과정, 달마다 전부)를 **그대로** 주문한다. 학생은 더하지도 빼지도 못하고,
+ *     서버 액션이 같은 계산으로 다시 본다
+ *   - 내 반 교재를 정하지 못했으면(`unknown` — 시간표에서 과목 · 과정을 안 고른 반 · 통짜 반) **주문하지 않는다**.
+ *     2026-10-27 ~ 12-08 에는 학생이 레벨 교재를 직접 골랐다 — 반과 다른 책이 배송될 수 있어 없앴다. 되살리지 말 것
+ *   - 내 반 교재 중 **하나라도 등록되지 않았으면 주문하지 않는다** — 등록된 것만 받으면 한 달 한 건(DB unique)이라 빠진 책을 그 달에 더 주문할 수 없었다.
+ *     강사가 교재 · 입금 계좌 설정에서 다 등록하면 한 번에 주문된다 (그 화면이 "반별 교재 점검" 으로 빠진 자리를 보여 준다)
+ * `locked` 는 늘 true 다 — 예전 화면 갈래(체크해서 고르기)를 읽는 곳이 남아 있어 칸은 둔다.
  */
 export type OrderPlan = {
-  /** true = 내 반 교재를 그대로 주문한다 (고르는 칸 없음). false = 내 반 교재를 정하지 못해 학생이 직접 고른다 */
+  /** 늘 true — 내 반 교재를 그대로 주문한다 (고르는 칸 없음) */
   locked: boolean;
-  /** locked: 주문할 교재. 아니면 고를 수 있는 교재 (내 레벨 + 모든 레벨) */
+  /** 주문할 교재. 비어 있으면 이 달은 주문하지 않는다 */
   items: TextbookItem[];
-  /** 교재 목록 위에 적을 한 줄 — 몇 권인지 · 지난 주문에서 뺀 것 · 아직 등록되지 않은 교재 */
+  /** 교재 목록 위에 적을 한 줄 — 몇 권인지 · 왜 아직 주문할 수 없는지 */
   note: string | null;
 };
 
 /** 주문 화면의 한 달 — 그 달 내 반 · 이미 주문했나 + 주문할 교재 */
 export type OrderTerm = { id: number; label: string; ordered: boolean } & OrderPlan;
 
-export function orderPlan(g: TextbookGuide, levelItems: TextbookItem[]): OrderPlan {
+export function orderPlan(g: TextbookGuide): OrderPlan {
   if (g.unknown || g.books.length === 0) {
-    return { locked: false, items: levelItems, note: g.unknown ? "내 반 교재를 정하지 못했어요 — 필요한 교재를 직접 골라 주세요." : null };
+    return { locked: true, items: [], note: "내 반 교재를 아직 정하지 못했어요. 강사님이 반 편성(시간표의 과목 · 과정)을 마치면 여기에서 주문할 수 있어요." };
   }
-  const missing = g.missing.length > 0 ? `아직 등록되지 않은 교재(${g.missing.map(bookLabel).join(" · ")})는 강사님께 문의해 주세요.` : "";
-  if (g.picked.length === 0) {
-    return { locked: true, items: [], note: `강사님이 아직 내 반 교재(${g.missing.map(bookLabel).join(" · ")})를 등록하지 않았어요. 등록되면 여기에서 주문할 수 있어요.` };
+  if (g.missing.length > 0) {
+    return {
+      locked: true,
+      items: [],
+      note: `강사님이 아직 내 반 교재(${g.missing.map(bookLabel).join(" · ")})를 등록하지 않았어요. 내 반 교재가 모두 등록되면 여기에서 한 번에 주문할 수 있어요.`,
+    };
   }
-  return { locked: true, items: g.picked, note: [`내 반에 맞춰 정해진 교재 ${g.picked.length}권이에요.`, missing].filter(Boolean).join(" ") };
+  return { locked: true, items: g.picked, note: `내 반에 맞춰 정해진 교재 ${g.picked.length}권이에요.` };
 }
 
 /** 서버 액션 — 화면이 보낸 교재가 그 달 주문할 교재와 똑같은가 (순서 · 겹침은 보지 않는다) */

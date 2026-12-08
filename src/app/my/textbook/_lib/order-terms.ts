@@ -63,6 +63,6 @@ export async function orderTermsOf(supabase: Client, orders: MyOrder[], myOrders
       accounts: catalog.accounts,
       settings: catalog.settings,
     });
-    return { id: t.termId, label: termOrderLabel(t), ordered: orderedTerms.has(t.termId), ...orderPlan(guide, levelItems) };
+    return { id: t.termId, label: termOrderLabel(t), ordered: orderedTerms.has(t.termId), ...orderPlan(guide) };
   });
 }

@@ -5,8 +5,9 @@ import { Alert } from "@/components/ui/Alert";
 import { Icon } from "@/components/ui/Icon";
 import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { defaultAccount, textbookAccountMissing, type TextbookAccount, type TextbookItem, type TextbookSettings } from "@/lib/textbook";
-import { cn, formatWon } from "@/lib/utils";
+import { bookLabel, classBookCheck, defaultAccount, textbookAccountMissing, type TextbookAccount, type TextbookItem, type TextbookSettings } from "@/lib/textbook";
+import { bookSectionsOf } from "@/lib/textbook-guide";
+import { cn, formatWon, todayKST, TRACK_LABEL } from "@/lib/utils";
 import {
   deleteTextbookAccount,
   deleteTextbookItem,
@@ -23,7 +24,7 @@ export const metadata: Metadata = { title: "교재·입금 계좌 설정", robot
 function BookSelect({ defaultValue, label }: { defaultValue: string; label: string }) {
   return (
     <select name="book" defaultValue={defaultValue} className="input !py-2 text-sm sm:col-span-2" aria-label={label}>
-      {/* 비워 두면 평소에는 학생 화면에 나오지 않는다 — 내 반 교재를 정하지 못한 달(방학달 등)에 학생이 고를 때만 (2026-10-27) */}
+      {/* 비워 두면 학생 화면에 나오지 않는다 — 교재는 늘 반 편성(시간의 과목 · 과정)으로 정한다 (2026-12-08, 학생이 고르는 길은 없다) */}
       <option value="">시간 안 정함</option>
       <option value="lc-A">LC · A과정 교재</option>
       <option value="lc-B">LC · B과정 교재</option>
@@ -60,6 +61,40 @@ export default async function TextbookSetupPage({ searchParams }: { searchParams
     !accountsError && !itemsError && textbookAccountMissing((items ?? []) as TextbookItem[], accs, (settings ?? null) as TextbookSettings | null);
   const accountName = (a: TextbookAccount) => `${a.label ? `${a.label} · ` : ""}${a.bank_name} ${a.account_no} (${a.holder})`;
 
+  // 반별 교재 점검 (2026-12-08 Alan "반편성에 항상 기반을 둬서 … 교재 배송 주문 실수 안 일어나도록") — 종강 전 반마다 학생 주문 화면과 같은 계산
+  const { data: openSections, error: sectionsError } = await supabase
+    .from("class_sections")
+    .select("id, term_id, track, time_block, subject, book_set, status, course:courses(name, target_score, program), term:terms(year, month)")
+    .gte("closes_at", todayKST())
+    .neq("status", "draft");
+  const direct = (openSections ?? []).filter((x) => x.term);
+  const bookCheck = itemsError || sectionsError ? null : await bookSectionsOf(supabase, direct);
+  const checkRows = bookCheck
+    ? classBookCheck(
+        direct.map((x) => x.id),
+        bookCheck.includes,
+        bookCheck.sections,
+        ((items ?? []) as TextbookItem[]).filter((i) => i.active),
+      )
+    : [];
+  const rowOf = new Map(checkRows.map((r) => [r.id, r]));
+  const checkTerms = [...new Map(direct.map((x) => [x.term_id, x.term!])).entries()]
+    .sort(([, a], [, b]) => a.year - b.year || a.month - b.month)
+    .map(([termId, term]) => ({
+      termId,
+      label: `${term.year}년 ${term.month}월`,
+      rows: direct
+        .filter((x) => x.term_id === termId)
+        .sort(
+          (a, b) =>
+            (a.course?.target_score ?? 0) - (b.course?.target_score ?? 0) ||
+            (a.course?.program ?? "").localeCompare(b.course?.program ?? "") ||
+            (a.time_block ?? "").localeCompare(b.time_block ?? "") ||
+            a.track.localeCompare(b.track),
+        )
+        .map((x) => ({ ...rowOf.get(x.id)!, label: [x.course?.name ?? "강좌", TRACK_LABEL[x.track] ?? x.track, x.time_block].filter(Boolean).join(" ") })),
+    }));
+
   return (
     <>
       <PageHeader
@@ -76,6 +111,46 @@ export default async function TextbookSetupPage({ searchParams }: { searchParams
       {error && <Alert kind="warning" className="mb-4">{error === "save" ? "저장하지 못했어요. 다시 시도해 주세요." : error}</Alert>}
 
       <div className="space-y-6">
+        {/* ─── 반별 교재 점검 ─── */}
+        <section id="class-books" aria-labelledby="class-books-title" className="card scroll-mt-24 p-5">
+          <h2 id="class-books-title" className="flex items-center gap-2 text-lg font-black text-ink">
+            <Icon name="textbook" size={26} />반별 교재 점검
+          </h2>
+          <p className="mt-1 text-sm text-slate">
+            반 편성(시간표의 과목 · 과정)대로 불라방 학생이 주문할 교재예요 — 학생 주문 화면과 같은 계산이에요. 빨간 글자가 있는 반의 학생은 주문할 수 없어요.
+          </p>
+          {!bookCheck ? (
+            <Alert kind="warning" className="mt-3">반이나 교재 목록을 읽지 못했어요. 새로고침해 주세요.</Alert>
+          ) : checkTerms.length === 0 ? (
+            <p className="mt-3 text-sm text-slate">종강 전인 반이 없어요.</p>
+          ) : (
+            checkTerms.map((t) => {
+              const problems = t.rows.filter((r) => r.unknown || r.missing.length > 0).length;
+              return (
+                <details key={t.termId} open={problems > 0} className="mt-3 rounded-xl border border-line">
+                  <summary className="cursor-pointer px-3 py-2.5 text-sm font-bold text-ink">
+                    {t.label} 반 {t.rows.length}개 ·{" "}
+                    {problems > 0 ? <span className="text-red-700">확인할 반 {problems}개</span> : <span className="text-slate">모두 정해졌어요</span>}
+                  </summary>
+                  <ul className="divide-y divide-line px-3 pb-2 text-sm">
+                    {t.rows.map((r) => (
+                      <li key={r.id} className="flex flex-wrap gap-x-3 gap-y-0.5 py-1.5">
+                        <span className="font-bold text-ink">{r.label}</span>
+                        {r.unknown ? (
+                          <span className="font-bold text-red-700">교재를 정하지 못했어요 — 시간표에서 과목 · 과정을 골라 주세요</span>
+                        ) : (
+                          <span className="text-ink-soft">{r.keys.map(bookLabel).join(" · ")}</span>
+                        )}
+                        {r.missing.length > 0 && <span className="font-bold text-red-700">등록 안 된 교재: {r.missing.map(bookLabel).join(" · ")}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              );
+            })
+          )}
+        </section>
+
         {/* ─── 입금 계좌 ─── */}
         <section id="accounts" aria-labelledby="accounts-title" className="card scroll-mt-24 p-5">
           <h2 id="accounts-title" className="flex items-center gap-2 text-lg font-black text-ink">

@@ -95,6 +95,8 @@ export async function submitTextbookOrder(_prev: TextbookState, formData: FormDa
   if (!catalog) return { error: textbookOrderError(undefined), values };
   const plan = (await orderTermsOf(supabase, orders, myOrders, catalog)).find((t) => t.id === termId);
   if (!plan) return { error: textbookOrderError("not_eligible"), values };
+  // 늘 반 편성에서 정한 교재다 (2026-12-08) — 학생이 고른 교재로는 주문하지 않는다
+  if (!plan.locked) return { error: textbookOrderError("nothing_to_order"), values };
   if (plan.locked && plan.items.length === 0) return { error: textbookOrderError("nothing_to_order"), values };
   if (plan.locked && !sameOrderItems(itemIds, plan.items)) {
     // 화면을 새로 그려 바뀐 교재를 보여 준다 (서버 액션이 경로를 비우면 열린 화면이 새 목록을 받는다)

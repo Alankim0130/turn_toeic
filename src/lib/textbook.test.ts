@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   booksForSections,
   bookLabel,
+  classBookCheck,
   defaultAccount,
   DELIVERY_LABEL,
   guideReady,
@@ -374,24 +375,29 @@ describe("주문 화면의 교재 — 내 반 교재 그대로, 고르는 칸 �
   const guide = (unknown = false, items = levelItems) => textbookGuide({ books: { keys, unknown }, items, accounts: [LC], settings: null });
 
   it("내 반 교재만 — 같은 레벨의 다른 과정 교재 · 시간을 안 정한 교재는 나오지 않는다", () => {
-    expect(orderPlan(guide(), levelItems)).toEqual({ locked: true, items: books, note: "내 반에 맞춰 정해진 교재 2권이에요." });
+    expect(orderPlan(guide())).toEqual({ locked: true, items: books, note: "내 반에 맞춰 정해진 교재 2권이에요." });
   });
 
-  it("강사가 아직 등록하지 않은 교재 — 등록된 것만 주문하고 빠진 이름을 적는다 · 하나도 없으면 주문하지 않는다", () => {
-    expect(orderPlan(guide(false, [books[0], vocab]), levelItems)).toEqual({
-      locked: true,
-      items: [books[0]],
-      note: "내 반에 맞춰 정해진 교재 1권이에요. 아직 등록되지 않은 교재(650 RC B과정)는 강사님께 문의해 주세요.",
-    });
-    expect(orderPlan(guide(false, [vocab]), [vocab])).toEqual({
+  it("2026-12-08 내 반 교재가 하나라도 등록되지 않았으면 주문하지 않는다 — 등록된 것만 받으면 빠진 책을 그 달에 더 주문할 수 없다", () => {
+    expect(orderPlan(guide(false, [books[0], vocab]))).toEqual({
       locked: true,
       items: [],
-      note: "강사님이 아직 내 반 교재(650 LC A과정 · 650 RC B과정)를 등록하지 않았어요. 등록되면 여기에서 주문할 수 있어요.",
+      note: "강사님이 아직 내 반 교재(650 RC B과정)를 등록하지 않았어요. 내 반 교재가 모두 등록되면 여기에서 한 번에 주문할 수 있어요.",
+    });
+    expect(orderPlan(guide(false, [vocab]))).toEqual({
+      locked: true,
+      items: [],
+      note: "강사님이 아직 내 반 교재(650 LC A과정 · 650 RC B과정)를 등록하지 않았어요. 내 반 교재가 모두 등록되면 여기에서 한 번에 주문할 수 있어요.",
     });
   });
 
-  it("내 반 교재를 정하지 못한 달(방학달 통짜 반 등)만 예전처럼 학생이 고른다 — 내 레벨 + 모든 레벨", () => {
-    expect(orderPlan(guide(true), levelItems)).toEqual({ locked: false, items: levelItems, note: "내 반 교재를 정하지 못했어요 — 필요한 교재를 직접 골라 주세요." });
+  it("2026-12-08 내 반 교재를 정하지 못한 달은 학생이 고르지 않고 주문하지 않는다 — 늘 반 편성에서 정한다 (Alan \"반편성에 항상 기반을 둬서\")", () => {
+    expect(orderPlan(guide(true))).toEqual({
+      locked: true,
+      items: [],
+      note: "내 반 교재를 아직 정하지 못했어요. 강사님이 반 편성(시간표의 과목 · 과정)을 마치면 여기에서 주문할 수 있어요.",
+    });
+    expect(orderPlan(textbookGuide({ books: { keys: [], unknown: false }, items: levelItems, accounts: [LC], settings: null })).items).toEqual([]);
   });
 
   it("서버 액션의 대조 — 화면이 보낸 교재가 그 달 주문할 교재와 똑같아야 한다 (순서 · 겹침은 보지 않는다)", () => {
@@ -576,5 +582,56 @@ describe("현장수령 — 받는 방법 · 날짜 · 시각 · 상태 이름 (2
     // 화면도 같은 함수로 날짜를 받는다
     const page = readFileSync(join(process.cwd(), "src/app/my/textbook/page.tsx"), "utf8");
     expect(page).toContain('supabase.rpc("textbook_pickup_days")');
+  });
+});
+
+describe("2026-12-08 1월 방학 반별 교재 — 반 편성대로 (Alan \"교재권수는 평달규칙대로 … 850반은 A과정만, 월수금 RC, 화목금은 LC\")", () => {
+  // 1월 시간표 모양: 850 80분 한 시간(월수금 RC A · 화목금 LC A), 650 두 시간 + 한달완성, 650+750 합반 속성반(겹치는 650 · 750 시간을 품는다)
+  const S = new Map<number, BookSection>([
+    [1, { id: 1, level: 850, subject: "rc", book_set: "A" }], // 850 월수금 15:40~17:00
+    [2, { id: 2, level: 850, subject: "lc", book_set: "A" }], // 850 화목금 15:40~17:00
+    [11, { id: 11, level: 650, subject: "rc", book_set: "A" }], // 650 월수금 12:30
+    [12, { id: 12, level: 650, subject: "lc", book_set: "B" }], // 650 월수금 13:40
+    [13, { id: 13, level: 650, subject: null, book_set: null }], // 650 월수금 12:30~14:40 한달완성
+    [21, { id: 21, level: 750, subject: "rc", book_set: "A" }], // 750 월수금 12:30
+    [22, { id: 22, level: 750, subject: "lc", book_set: "B" }], // 750 월수금 13:40
+    [30, { id: 30, level: 650, subject: null, book_set: null }], // 650+750 합반 속성반 월수금
+    [40, { id: 40, level: 750, subject: null, book_set: null }], // 품은 반이 없는 속성반 (시간이 안 겹침)
+  ]);
+  const includes = new Map<number, number[]>([
+    [13, [11, 12]],
+    [30, [11, 12, 21, 22]],
+  ]);
+  const books = (level: number) =>
+    (["lc", "rc"] as const).flatMap((subject) => (["A", "B"] as const).map((set, i) => item(level * 10 + i + (subject === "rc" ? 2 : 0), { level, subject, book_set: set, name: `${level} ${subject} ${set}` })));
+  const items = [...books(650), ...books(750), ...books(850)];
+
+  it("850 오후반 — 월수금 RC A과정 · 화목금 LC A과정 (주5일이면 둘 다)", () => {
+    const [mwf, ttf] = classBookCheck([1, 2], includes, S, items);
+    expect(mwf.keys.map(bookLabel)).toEqual(["850 RC A과정"]);
+    expect(ttf.keys.map(bookLabel)).toEqual(["850 LC A과정"]);
+    expect(booksForSections([1, 2], includes, S).keys.map(bookLabel)).toEqual(["850 LC A과정", "850 RC A과정"]);
+  });
+
+  it("한달완성은 품은 두 시간의 교재 · 합반 속성반은 품은 650 · 750 시간의 교재 (평달 속성반과 같은 규칙)", () => {
+    const [pack, combo] = classBookCheck([13, 30], includes, S, items);
+    expect(pack.keys.map(bookLabel)).toEqual(["650 LC B과정", "650 RC A과정"]);
+    expect(combo.keys.map(bookLabel)).toEqual(["650 LC B과정", "650 RC A과정", "750 LC B과정", "750 RC A과정"]);
+    expect(combo.unknown).toBe(false);
+  });
+
+  it("정하지 못한 반 · 등록 안 된 교재는 점검에 드러난다 — 그 반 학생은 주문하지 못한다 (orderPlan)", () => {
+    const [orphan] = classBookCheck([40], includes, S, items);
+    expect(orphan.unknown).toBe(true);
+    const [mwf] = classBookCheck([1], includes, S, items.filter((i) => !(i.level === 850 && i.subject === "rc")));
+    expect(mwf.missing.map(bookLabel)).toEqual(["850 RC A과정"]);
+    expect(orderPlan(textbookGuide({ books: { keys: mwf.keys, unknown: false }, items: items.filter((i) => !(i.level === 850 && i.subject === "rc")), accounts: [LC], settings: null })).items).toEqual([]);
+  });
+
+  it("교재 · 입금 계좌 설정이 학생 주문과 같은 계산으로 반별 교재를 그린다", () => {
+    const page = readFileSync(join(process.cwd(), "src/app/admin/textbook-orders/setup/page.tsx"), "utf8");
+    expect(page).toContain("await bookSectionsOf(supabase, direct)");
+    expect(page).toContain("classBookCheck(");
+    expect(page).toMatch(/\.gte\("closes_at", todayKST\(\)\)\s*\.neq\("status", "draft"\)/);
   });
 });

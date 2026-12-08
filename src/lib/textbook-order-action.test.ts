@@ -174,10 +174,10 @@ describe("불라방 교재 주문 — 서버가 내 반 교재로 다시 본다 
     expect(orderCalls().map((c) => c.args.p_item_ids)).toEqual([[5, 6]]);
   });
 
-  it("내 반 교재를 정하지 못한 달(과목 칸이 빈 방학달 통짜 반)은 학생이 고른 교재를 그대로 보낸다", async () => {
+  it("2026-12-08 내 반 교재를 정하지 못한 달(과목 칸이 빈 반)은 학생이 고른 교재로도 주문하지 않는다 — 늘 반 편성에서 정한다", async () => {
     h.orders = week5Order([section(201, "mwf", null, "A", "10:00~12:10"), section(202, "ttf", null, "A", "10:00~12:10")]);
-    expect(await submitTextbookOrder({}, form([7, 9]))).toEqual({ ok: true, transfer: "attached" });
-    expect(orderCalls()[0].args.p_item_ids).toEqual([7, 9]);
+    expect((await submitTextbookOrder({}, form([7, 9]))).error).toBe("새로 주문할 교재가 없어요.");
+    expect(orderCalls()).toHaveLength(0);
   });
 
   it("그 달 불라방 배정이 없으면 받지 않는다 · 교재 목록을 못 읽으면 주문하지 않는다", async () => {
