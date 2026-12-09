@@ -3,7 +3,8 @@
 import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { Icon } from "@/components/ui/Icon";
-import { CHAT_MAX_INPUT, chatLinkParts, plainAnswer, type ChatTurn } from "@/lib/chat-bot";
+import { CHAT_MAX_INPUT, chatLinkParts, plainAnswer, splitScheduleToken, type ChatTurn } from "@/lib/chat-bot";
+import { ChatSchedule } from "./ChatSchedule";
 import { site } from "@/lib/site";
 import { cn } from "@/lib/utils";
 
@@ -37,6 +38,33 @@ function AnswerText({ text }: { text: string }) {
         ) : (
           <Fragment key={i}>{p.text}</Fragment>
         ),
+      )}
+    </>
+  );
+}
+
+/**
+ * 답 한 칸 — 첫 줄이 `[[일정표:YYYY-MM]]` 이면 그 줄을 지우고 글 아래에 그 달 일정표 · 시간표 그림(`ChatSchedule`)을 그린다
+ * (2026-12-10 Alan "강사가 설정한 일정표 그걸 이미지형태 그대로 보여주는건 안될까?")
+ */
+function AnswerLine({ content, notice }: { content: string; notice: boolean }) {
+  const { month, text } = notice ? { month: null, text: content } : splitScheduleToken(content);
+  return (
+    <>
+      {(text || !month) && (
+        <p
+          className={cn(
+            "max-w-[85%] rounded-2xl rounded-tl-md px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap",
+            notice ? "bg-amber-50 font-semibold text-amber-800" : "bg-surface text-ink",
+          )}
+        >
+          {text ? <AnswerText text={text} /> : <span className="text-slate">답을 만들고 있어요…</span>}
+        </p>
+      )}
+      {month && (
+        <div className="max-w-[92%]">
+          <ChatSchedule year={month.year} month={month.month} />
+        </div>
       )}
     </>
   );
@@ -231,15 +259,7 @@ export function ChatWidget({ signedIn }: { signedIn: boolean }) {
                   {l.content}
                 </p>
               ) : (
-                <p
-                  key={i}
-                  className={cn(
-                    "max-w-[85%] rounded-2xl rounded-tl-md px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap",
-                    l.notice ? "bg-amber-50 font-semibold text-amber-800" : "bg-surface text-ink",
-                  )}
-                >
-                  {l.content ? <AnswerText text={l.content} /> : <span className="text-slate">답을 만들고 있어요…</span>}
-                </p>
+                <AnswerLine key={i} content={l.content} notice={!!l.notice} />
               ),
             )}
           </div>

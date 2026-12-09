@@ -12,6 +12,7 @@ import {
   parseChatTurns,
   plainAnswer,
   shortDate,
+  splitScheduleToken,
   type ChatTerm,
 } from "./chat-bot";
 import { CHAT_GUIDE } from "./chat-guide";
@@ -142,6 +143,19 @@ describe("수업 정보 글 — 그 달 반 편성 · 일정표", () => {
     expect(plainAnswer("**1월** 개강은\n## 1/4(월)")).toBe("1월 개강은\n1/4(월)");
   });
 
+  it("일정표 그림 표시 — 첫 줄 [[일정표:YYYY-MM]] 을 떼어 그 달을 알려 준다 · 흘러오는 중 반쪽 표시는 감춘다 (2026-12-10 Alan)", () => {
+    expect(splitScheduleToken("[[일정표:2027-01]]\n1월 개강은 1/4(월)이에요.")).toEqual({ month: { year: 2027, month: 1 }, text: "1월 개강은 1/4(월)이에요." });
+    expect(splitScheduleToken("[[일정")).toEqual({ month: null, text: "" });
+    expect(splitScheduleToken("[[일정표:2027-0")).toEqual({ month: null, text: "" });
+    expect(splitScheduleToken("1월 개강은 1/4(월)이에요.")).toEqual({ month: null, text: "1월 개강은 1/4(월)이에요." });
+    expect(splitScheduleToken("[[일정표:2027-13]]\n글").month).toBeNull();
+    expect(splitScheduleToken("[[일정표:2027-01]] [[일정표:2027-02]]\n글")).toEqual({ month: { year: 2027, month: 1 }, text: "글" });
+    // 지시 — 달 전체를 물으면 그 줄 하나와 개강 · 종강 · 특강만, 목록을 늘어놓지 않는다
+    const sys = chatSystem({ academy: "학원", teachers: "", ybmUrl: "https://ybm.example", kakaoUrl: "https://kakao.example", inquiryUrl: "/c", homeworkDue: "오후 5시", terms: [JAN], guide: "" });
+    expect(sys).toContain("답 첫 줄에 [[일정표:YYYY-MM]] 한 줄만 쓴다");
+    expect(sys).toContain("강좌 · 시간 목록을 글로 늘어놓지 않는다");
+  });
+
   it("답 속 주소 — 정해 둔 곳의 https 주소만 링크, 괄호 · 마침표는 떼고, 그 밖은 글자 그대로", () => {
     const hosts = ["winnertoeic.com", "pf.kakao.com"];
     expect(chatLinkParts("카카오톡 상담(https://pf.kakao.com/_xbtSTn/chat)으로 물어봐 주세요.", hosts)).toEqual([
@@ -224,6 +238,13 @@ describe("DB · 화면 · 문서", () => {
     expect(w).toMatch(/el\.style\.top = `\$\{Math\.max\(0, vv\.offsetTop\)\}px`/);
     expect(w).toContain("el.style.height = `${vv.height}px`");
     expect(w).toContain('vv.addEventListener("resize", resize)');
+    // 일정표 그림 — 첫 줄 표시를 떼고 그 달 일정표 · 시간표를 그린다 (안내 줄에는 그리지 않는다)
+    expect(w).toContain("notice ? { month: null, text: content } : splitScheduleToken(content)");
+    expect(w).toContain("<ChatSchedule year={month.year} month={month.month} />");
+    const cs = read("src/components/chat/ChatSchedule.tsx");
+    expect(cs).toContain("fetch(`/api/chat/schedule?month=${key}`)");
+    expect(cs).toContain("<MonthCalendar");
+    expect(cs).not.toContain("dangerouslySetInnerHTML");
     expect(read("src/app/layout.tsx")).toContain("<ChatWidget signedIn={!!user} />");
   });
 

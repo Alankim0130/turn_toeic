@@ -6,7 +6,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Alert } from "@/components/ui/Alert";
 import { FilterTabs } from "@/components/admin/FilterTabs";
 import { requireStaff } from "@/lib/auth";
-import { plainAnswer } from "@/lib/chat-bot";
+import { plainAnswer, splitScheduleToken } from "@/lib/chat-bot";
 import { ASKER_LABEL, CHAT_LOG_DAYS, OUTCOME_LABEL, groupChatLogs, type ChatAsker, type ChatOutcome } from "@/lib/chat-log";
 
 export const metadata: Metadata = { title: "수업 도우미 대화", robots: { index: false } };
@@ -22,6 +22,17 @@ const SHOW_LIMIT = 500;
 const ASKERS: ChatAsker[] = ["student", "member", "visitor", "staff"];
 
 const when = (iso: string) => formatDate(iso, { month: "long", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit" });
+
+/** 답 — 일정표 그림 표시(`[[일정표:YYYY-MM]]`)는 말로 바꿔 적는다 (학생 화면에는 그 자리에 그 달 일정표 · 시간표 그림이 섰다) */
+function AnswerView({ answer }: { answer: string }) {
+  const { month, text } = splitScheduleToken(answer);
+  return (
+    <>
+      {month && <span className="mb-1 block text-[11px] font-black text-brand-700">[{month.month}월 일정표 · 시간표 그림을 보여 줌]</span>}
+      {plainAnswer(text)}
+    </>
+  );
+}
 
 /** 오늘(한국 시각) 0시 또는 N일 전 — "오늘" 은 자정부터, 나머지는 지금부터 거꾸로 */
 function sinceOf(days: number, now = new Date()): string {
@@ -146,7 +157,7 @@ export default async function ChatLogsPage({ searchParams }: { searchParams: Pro
                           {OUTCOME_LABEL[m.outcome as ChatOutcome] ?? m.outcome}
                         </span>
                       )}
-                      {m.answer ? plainAnswer(m.answer) : <span className="text-mist">(답 없음)</span>}
+                      {m.answer ? <AnswerView answer={m.answer} /> : <span className="text-mist">(답 없음)</span>}
                       {g.items.length > 1 && <span className="mt-1 block text-[11px] text-mist">{when(m.created_at)}</span>}
                     </div>
                   </li>
