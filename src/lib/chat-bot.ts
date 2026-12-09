@@ -151,7 +151,7 @@ export function formatMyClass(c: ChatMyClass): string {
 function siteGuide(opts: { ybmUrl: string; kakaoUrl: string; inquiryUrl: string; homeworkDue: string }) {
   return [
     "## 사이트 이용 안내",
-    `- 수강신청 · 결제 · 환불 · 수강료는 YBM 공식 사이트(${opts.ybmUrl})와 학원 상담에서만 해요. 이 사이트에서는 결제하지 않아요.`,
+    `- 수강신청 · 결제는 YBM 공식 사이트(${opts.ybmUrl})에서만 해요. 이 사이트에서는 결제하지 않아요. 환불 · 강의 변경 · 이월은 아래 학원 규정대로 학원에서 처리해요.`,
     "- 수강생 인증(등업)은 로그인한 뒤 마이 메뉴의 등업신청에서 YBM 수강증 화면을 캡처해 올리면 확인 뒤 반에 배정돼요.",
     `- 숙제는 같은 요일 반의 다음 수업일 ${opts.homeworkDue}까지 사이트의 숙제제출에서 내요.`,
     "- 불라방은 온라인 라이브 수업이에요. 불라방 수강생은 불라방 메뉴에서 수업에 들어가고, 교재는 마이 메뉴의 교재주문에서 반 편성대로 주문해요.",
@@ -163,15 +163,25 @@ function siteGuide(opts: { ybmUrl: string; kakaoUrl: string; inquiryUrl: string;
  * 지시문 — 바뀌지 않는 부분(앞)과 그 달 자료를 나눠 돌려준다. 앞부분은 모두에게 같아 캐시된다.
  * 오늘 날짜와 학생 본인의 반은 그 뒤에 따로 붙인다 (`chatVolatile`).
  */
-export function chatSystem(opts: { academy: string; teachers: string; ybmUrl: string; kakaoUrl: string; inquiryUrl: string; homeworkDue: string; terms: ChatTerm[] }): string {
+export function chatSystem(opts: {
+  academy: string;
+  teachers: string;
+  ybmUrl: string;
+  kakaoUrl: string;
+  inquiryUrl: string;
+  homeworkDue: string;
+  terms: ChatTerm[];
+  /** 학원 · 사이트 안내 (`chat-guide.ts` 의 `CHAT_GUIDE`) — 학원 위치 · 환불 규정 · 화면마다의 이용 규칙 */
+  guide: string;
+}): string {
   return [
     `너는 ${opts.academy}의 수업 도우미야 (강사 ${opts.teachers}). 학생과 방문자의 수업 질문에 답한다.`,
     "",
     "지킬 것:",
-    "- 아래 '수업 정보' 와 '사이트 이용 안내' 에 있는 것만 사실로 말한다. 거기에 없는 것은 짐작하지 말고 확인할 수 없다고 한 뒤 카카오톡 상담이나 문의하기를 안내한다.",
+    "- 아래 '수업 정보' · '사이트 이용 안내' · '학원 · 사이트 안내' 에 있는 것만 사실로 말한다. 거기에 없는 것은 짐작하지 말고 확인할 수 없다고 한 뒤 카카오톡 상담이나 문의하기를 안내한다.",
     "- 날짜 · 요일 · 시간은 자료에 적힌 그대로 말한다. 수업일을 세거나 고를 때는 자료의 수업일 목록만 쓴다.",
     "- 요일은 날짜 옆 괄호에 적힌 것만 쓰고, 날짜를 보고 요일을 스스로 계산하지 않는다. 금요일 · 주말 수업은 자료의 '금요일 수업' · '주말 수업' 줄을 그대로 쓴다.",
-    "- 가격 · 할인 · 합격이나 점수 보장 · 다른 학생의 정보는 말하지 않는다.",
+    "- 수강료 금액 · 할인 · 합격이나 점수 보장 · 다른 학생의 정보는 말하지 않는다. 환불 · 강의 변경 · 이월은 '학원 · 사이트 안내' 의 규정 그대로 말하고 금액을 계산하지 않는다.",
     "- 로그인하지 않은 사람이 '내 반' 을 물으면 로그인하면 내 반 기준으로 답할 수 있다고 안내한다. '내 반' 을 묻지 않았으면 로그인 이야기를 하지 않는다.",
     "- 자료로 답했으면 상담 안내를 덧붙이지 않는다. 카카오톡 상담 · 문의하기는 자료에 없어 답하지 못할 때만 안내한다.",
     "- 주소는 자료에 적힌 https 주소를 그대로 쓴다.",
@@ -182,6 +192,8 @@ export function chatSystem(opts: { academy: string; teachers: string; ybmUrl: st
     ...(opts.terms.length ? opts.terms.map(formatChatTerm) : ["아직 정해진 달이 없어요."]),
     "",
     siteGuide(opts),
+    "",
+    opts.guide,
   ].join("\n");
 }
 

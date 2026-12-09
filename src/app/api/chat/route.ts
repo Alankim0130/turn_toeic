@@ -19,6 +19,7 @@ import {
   parseChatTurns,
   type ChatMyClass,
 } from "@/lib/chat-bot";
+import { CHAT_GUIDE } from "@/lib/chat-guide";
 
 export const dynamic = "force-dynamic";
 
@@ -103,6 +104,7 @@ export async function POST(request: NextRequest) {
           inquiryUrl: inquiry,
           homeworkDue: `오후 ${Number(HOMEWORK_DUE_TIME.slice(0, 2)) - 12}시`,
           terms,
+          guide: CHAT_GUIDE,
         }),
         cache_control: { type: "ephemeral" },
       },

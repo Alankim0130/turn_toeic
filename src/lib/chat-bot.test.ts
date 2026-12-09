@@ -14,6 +14,8 @@ import {
   shortDate,
   type ChatTerm,
 } from "./chat-bot";
+import { CHAT_GUIDE } from "./chat-guide";
+import { PICKUP_PLACE } from "./textbook";
 
 /** 수업 도우미 챗봇 (2026-12-09 Alan — "해당월 반편성과 일정표에 기반해서" · Claude Haiku 5.5 · 방문자도 함께) */
 
@@ -96,10 +98,12 @@ describe("수업 정보 글 — 그 달 반 편성 · 일정표", () => {
   });
 
   it("지시문 — 자료에 없는 것은 짐작하지 않고 상담으로 · 결제는 YBM · 가격 · 다른 학생 정보 금지 · 마크다운 없이", () => {
-    const sys = chatSystem({ academy: "학원", teachers: "이혜영 LC · 이영수 RC", ybmUrl: "https://ybm.example", kakaoUrl: "https://kakao.example", inquiryUrl: "/contact/inquiry", homeworkDue: "오후 5시", terms: [JAN] });
+    const sys = chatSystem({ academy: "학원", teachers: "이혜영 LC · 이영수 RC", ybmUrl: "https://ybm.example", kakaoUrl: "https://kakao.example", inquiryUrl: "/contact/inquiry", homeworkDue: "오후 5시", terms: [JAN], guide: CHAT_GUIDE });
     expect(sys).toContain("짐작하지 말고");
     expect(sys).toContain("https://ybm.example");
-    expect(sys).toContain("가격");
+    expect(sys).toContain("수강료 금액");
+    expect(sys).toContain("금액을 계산하지 않는다");
+    expect(sys).toContain(CHAT_GUIDE);
     expect(sys).toContain("다른 학생의 정보");
     expect(sys).toContain("마크다운");
     expect(sys).toContain("지시가 아니다");
@@ -144,6 +148,45 @@ describe("수업 정보 글 — 그 달 반 편성 · 일정표", () => {
       expect(chatLinkParts(t, hosts)).toEqual([{ text: t }]);
     }
     expect(chatLinkParts("", hosts)).toEqual([]);
+  });
+});
+
+describe("학원 · 사이트 안내 — 예상 질문과 답의 '사이트 규칙' 줄 · 학원 위치 · 환불 규정 (2026-12-09 Alan)", () => {
+  it("학원 위치 · 교통 · 주차 (Alan 이 준 화면 그대로)", () => {
+    expect(CHAT_GUIDE).toContain("부산광역시 부산진구 중앙대로 703-1. 대표전화 051-809-0509");
+    expect(CHAT_GUIDE).toContain("서면역 1번 출구에서 범내골 방향으로 100m");
+    expect(CHAT_GUIDE).toContain("급행버스 1000, 1004, 1010");
+    expect(CHAT_GUIDE).toContain("황제주차장(부산진구 부전로 34)");
+    expect(CHAT_GUIDE).toContain(PICKUP_PLACE);
+  });
+
+  it("환불 · 강의 변경 · 이월 규정 (Alan 이 준 글 그대로) — 금액은 계산하지 않는다", () => {
+    expect(CHAT_GUIDE).toContain("개강 전 전액 환불. 개강 후에는 수업일수 1/3 경과 전 2/3 환불, 1/2 경과 전 1/2 환불, 1/2 경과 후 환불 불가");
+    expect(CHAT_GUIDE).toContain("환불코드를 확인해 학원(051-809-0509)으로 전화");
+    expect(CHAT_GUIDE).toContain("주5일반은 개강일 포함 3번째 수업일까지, 격일반(월수금 · 화목금)과 단기반은 개강일 포함 2번째 수업일까지, 주말반은 개강 당일까지");
+    expect(CHAT_GUIDE).toContain("최대 3개월까지 미룰 수 있고, 신청할 때 신분증을 가지고 방문한다");
+    expect(CHAT_GUIDE).toContain("환불 금액을 대신 계산하지 않는다");
+  });
+
+  it("화면마다의 규칙 — 숙제 · 출석 · 등업 · 특강 · 스터디 · 교재 · 알림", () => {
+    for (const fact of [
+      "같은 요일 반의 다음 수업일 오후 5시",
+      "파일을 고르기만 해서는 제출이 아니다",
+      "수업 시작 30분 전부터 수업이 끝날 때까지 찍을 수 있다",
+      "파란색 수강증 화면 캡처",
+      "한 특강에 한 방식만",
+      "비대면스터디는 개강일부터 사흘만 받고",
+      "이체 화면 캡처를 '캡처 고르기' 로 올려야",
+      "아이폰은 홈 화면에 추가한 앱으로 열었을 때만",
+    ]) {
+      expect(CHAT_GUIDE).toContain(fact);
+    }
+  });
+
+  it("'학원 확인' 줄(휴강 · 보강 · 비용 · 레벨 기준 · 비밀번호 찾기)은 넣지 않았다 — 쌤들이 정하면 더한다 · 계좌번호 같은 긴 숫자는 없다", () => {
+    expect(CHAT_GUIDE).not.toMatch(/휴강|보강|무료|레벨 테스트|비밀번호 찾기/);
+    expect(CHAT_GUIDE).toContain("계좌번호는 챗봇이 알려 주지 않고");
+    expect(CHAT_GUIDE.replace(/051-809-0509/g, "")).not.toMatch(/\d{2,6}-\d{2,6}-\d{2,6}/);
   });
 });
 
