@@ -365,6 +365,8 @@ export const NAV_ADMIN_SECTIONS: NavSection[] = [
       { href: "/admin", label: "대시보드", icon: "analytics" },
       { href: "/admin/analytics", label: "마케팅 분석", icon: "analytics" },
       { href: "/admin/contacts", label: "문의", icon: "contact" },
+      // 수업 도우미(AI 챗봇)에 물은 것과 답 (2026-12-09 Alan "대화내용은 강사가 직접확인할 수 있으면 좋겠어") — 강사·관리자만 (crew 를 붙이지 말 것)
+      { href: "/admin/chat-logs", label: "수업 도우미 대화", icon: "chatbot" },
       // 조교도 연다 (2026-10-28 Alan — "여기 알림설정 페이지를 접근할 수 있게 하면 쉽지 않을까? 다만 '등업신청'과 '불라방 교재주문'
       // 이 두가지만 설정할 수 있도록 하고 나머지는 작동안되게") — 열한째 조교 화면. 조교는 CREW_ALERT_KINDS 두 가지만 켜고 끈다 (src/lib/push.ts)
       { href: "/admin/notifications", label: "알림 설정", icon: "bell", crew: true },

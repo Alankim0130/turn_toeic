@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
-import { NextResponse, type NextRequest } from "next/server";
+import { NextResponse, after, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { todayKST } from "@/lib/utils";
@@ -20,6 +20,7 @@ import {
   type ChatMyClass,
 } from "@/lib/chat-bot";
 import { CHAT_GUIDE } from "@/lib/chat-guide";
+import { askerOf, conversationOf, saveChatLog, type ChatOutcome } from "@/lib/chat-log";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +28,8 @@ export const dynamic = "force-dynamic";
  * **수업 도우미 챗봇** (2026-12-09 Alan — 방문자도 함께, Claude Haiku 5.5, 첫토익과 키 · 사용량을 따로). 규칙은 `docs/rules/chatbot.md`.
  * - 키(`ANTHROPIC_API_KEY`)가 없으면 **거절한다**(503) — 화면은 "준비 중" 을 보인다 (fail-closed).
  * - 같은 사이트에서 부른 것만 받는다(Origin). 질문 수는 하루 한도(`take_chat_quota` — 로그인한 계정 · 방문자 IP 를 가린 값 · 사이트 전체), 세지 못하면 거절.
- * - 자료는 그 달 반 편성 · 일정표(공통)와, 로그인했으면 **본인의** 반 · 수업일뿐이다 — 이름 · 연락처는 보내지 않는다. 대화는 저장하지 않는다.
+ * - 자료는 그 달 반 편성 · 일정표(공통)와, 로그인했으면 **본인의** 반 · 수업일뿐이다 — 이름 · 연락처는 보내지 않는다.
+ * - 질문과 답은 답을 다 보낸 뒤 **누가 물었는지 없이** 적는다(`chat_logs` — 강사 · 관리자가 `/admin/chat-logs` 에서 본다, 90일, 2026-12-09 Alan).
  * - 답은 글자로 흘려 보낸다(text/plain). 화면은 HTML 로 그리지 않는다.
  */
 export async function POST(request: NextRequest) {
@@ -78,13 +80,33 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "지금은 수업 정보를 읽지 못했어요. 잠시 뒤 다시 물어봐 주세요." }, { status: 503 });
   }
   let mine: ChatMyClass | null = null;
+  let role: string | null = null;
   if (user) {
     try {
       mine = await loadMyClass();
     } catch (e) {
       console.error(`[chat] 내 반을 읽지 못했어요: ${e instanceof Error ? e.message : e}`);
     }
+    // 대화 기록의 '묻는 사람 갈래' 만을 위해 — 강사 · 관리자가 시험해 본 질문을 가려 보게. 못 읽으면 회원 · 수강생으로 둔다
+    const { data: profile } = await admin.from("profiles").select("role").eq("id", user.id).maybeSingle();
+    role = (profile as { role?: string } | null)?.role ?? null;
   }
+
+  // 대화 기록 한 줄 — 답을 다 보낸 뒤 적는다 (누가 물었는지는 남기지 않는다)
+  const log = {
+    conversation: conversationOf(body),
+    turn: turns.filter((t) => t.role === "user").length,
+    asker: askerOf({ signedIn: !!user, role, hasClass: (mine?.summary.length ?? 0) > 0 }),
+    question: turns[turns.length - 1].content,
+  };
+  let settle: (r: { answer: string; outcome: ChatOutcome }) => void = () => {};
+  const finished = new Promise<{ answer: string; outcome: ChatOutcome }>((resolve) => {
+    settle = resolve;
+  });
+  after(async () => {
+    const r = await finished;
+    await saveChatLog(admin, { ...log, ...r });
+  });
 
   // 문의하기는 이 사이트 주소까지 붙여 준다 — 화면이 누를 수 있는 링크로 그린다 (`chatLinkParts`)
   const inquiry = new URL(CONTACT_OPTIONS.find((o) => o.key === "email")?.href ?? "/contact", `${site.url}/`).href;
@@ -116,18 +138,38 @@ export async function POST(request: NextRequest) {
   const encoder = new TextEncoder();
   const out = new ReadableStream<Uint8Array>({
     async start(controller) {
+      let answer = "";
+      let outcome: ChatOutcome = "ok";
+      // 화면이 창을 닫아 끊었으면 더 보낼 곳이 없다 — 보내기 실패로 기록을 놓치지 않게 삼킨다
+      const send = (text: string) => {
+        answer += text;
+        try {
+          controller.enqueue(encoder.encode(text));
+        } catch {
+          /* 받는 쪽이 끊었다 */
+        }
+      };
       try {
         for await (const event of stream) {
-          if (event.type === "content_block_delta" && event.delta.type === "text_delta") controller.enqueue(encoder.encode(event.delta.text));
+          if (event.type === "content_block_delta" && event.delta.type === "text_delta") send(event.delta.text);
         }
         const final = await stream.finalMessage();
-        if (final.stop_reason === "refusal") controller.enqueue(encoder.encode(CHAT_REFUSAL_TEXT));
+        if (final.stop_reason === "refusal") {
+          outcome = "refusal";
+          send(CHAT_REFUSAL_TEXT);
+        }
       } catch (e) {
         if (e instanceof Anthropic.APIError) console.error(`[chat] Claude API ${e.status}: ${e.message}`);
         else console.error(`[chat] 답을 만들지 못했어요: ${e instanceof Error ? e.message : e}`);
-        controller.enqueue(encoder.encode(CHAT_STREAM_ERROR_TEXT));
+        outcome = "error";
+        send(CHAT_STREAM_ERROR_TEXT);
       } finally {
-        controller.close();
+        settle({ answer, outcome });
+        try {
+          controller.close();
+        } catch {
+          /* 이미 닫혔다 */
+        }
       }
     },
     cancel() {

@@ -304,6 +304,16 @@ create table study_material_items (        -- 비대면 자료 회차별 자료�
   note text                                  -- 회차 안내 (20260930100000 → 서식 글 5만 자 · 사진 [img=notes/…], 20261005180000). 그 달 적용분 study_materials.note 로 복사된다
 );
 -- contact_messages.reply · replied_at · replied_by : 문의 답변 (20260930120000). 회원 문의면 student_messages(contact_reply) 로도 간다
+-- private.chat_quota (key, day, count) : 수업 도우미 하루 질문 수 (20261209100000) — 서버만 take_chat_quota 로 센다
+
+create table chat_logs (                    -- 수업 도우미 질문 하나 · 답 하나 (20261209120000). 누가 물었는지 없이, 90일 지나면 서버가 지운다. 강사 · 관리자만 조회
+  id bigint primary key, created_at timestamptz,
+  conversation uuid,                         -- 같은 창에서 이어 물은 것 — 화면이 만든 무작위 값 (사람과 잇지 않는다)
+  turn smallint,                             -- 그 창에서 몇 번째 질문 (1~40)
+  asker text,                                -- visitor | member | student | staff
+  question text, answer text,                -- 질문 500자 · 화면에 간 답 그대로
+  outcome text                               -- ok | refusal | error
+);
 -- private.is_youtube_url(url) : 불라방 링크 중 다시보기로 승격하는 것은 유튜브 주소뿐 (20260930110000 — 불라방은 Zoom)
 
 create table study_materials (             -- 그 달에 적용된 비대면 자료 회차 (DB 가 채운다 — private.sync_online_materials)

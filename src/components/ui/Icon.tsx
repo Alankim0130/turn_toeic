@@ -12,6 +12,8 @@ export type IconName =
   | "offline" | "online" | "vocab" | "homework" | "headphones" | "download"
   | "lock" | "exclusive" | "bell"
   | "rc" | "lc" | "camera"
+  // 수업 도우미 챗봇 (2026-12-09 Alan "AI챗봇이라는 느낌이 조금 없어" — 말풍선 속 로봇, 힉스필드 GPT Image 2.6)
+  | "chatbot"
   // 랜딩 YBM 후기 태그 8칸 (2026-10-01, Stats.tsx 의 TAG_ICON)
   | "tag-curriculum" | "tag-feedback" | "tag-goal" | "tag-trend" | "tag-growth" | "tag-practice" | "tag-recommend" | "tag-vibe";
 

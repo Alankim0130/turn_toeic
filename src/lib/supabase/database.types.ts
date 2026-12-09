@@ -39,6 +39,39 @@ export type Database = {
   }
   public: {
     Tables: {
+      chat_logs: {
+        Row: {
+          answer: string
+          asker: string
+          conversation: string | null
+          created_at: string
+          id: number
+          outcome: string
+          question: string
+          turn: number
+        }
+        Insert: {
+          answer?: string
+          asker: string
+          conversation?: string | null
+          created_at?: string
+          id?: never
+          outcome?: string
+          question: string
+          turn?: number
+        }
+        Update: {
+          answer?: string
+          asker?: string
+          conversation?: string | null
+          created_at?: string
+          id?: never
+          outcome?: string
+          question?: string
+          turn?: number
+        }
+        Relationships: []
+      }
       student_messages: {
         Row: {
           body: string

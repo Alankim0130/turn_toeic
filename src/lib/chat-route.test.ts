@@ -17,6 +17,18 @@ const h = vi.hoisted(() => ({
   chunks: ["1월 개강은 ", "1/4(월)이에요."],
   stop: "end_turn",
   fail: false,
+  role: null as string | null,
+  afters: [] as (() => Promise<unknown> | unknown)[],
+  inserts: [] as Record<string, unknown>[],
+  deletes: 0,
+}));
+
+// `after` 는 요청 밖에서 부르면 던진다 — 모아 두었다가 테스트가 돌린다 (답을 다 보낸 뒤 대화 기록을 적는 자리)
+vi.mock("next/server", async (orig) => ({
+  ...(await orig<typeof import("next/server")>()),
+  after: (fn: () => unknown) => {
+    h.afters.push(fn);
+  },
 }));
 
 vi.mock("@/lib/supabase/server", () => ({
@@ -28,6 +40,19 @@ vi.mock("@/lib/supabase/admin", () => ({
       h.rpcArgs.push(args);
       return h.quota;
     },
+    from: (table: string) => ({
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: table === "profiles" && h.role ? { role: h.role } : null, error: null }) }) }),
+      insert: async (row: Record<string, unknown>) => {
+        h.inserts.push({ table, ...row });
+        return { error: null };
+      },
+      delete: () => ({
+        lt: async () => {
+          h.deletes += 1;
+          return { error: null };
+        },
+      }),
+    }),
   }),
 }));
 vi.mock("@/lib/chat-context", () => ({
@@ -83,6 +108,10 @@ beforeEach(() => {
   h.chunks = ["1월 개강은 ", "1/4(월)이에요."];
   h.stop = "end_turn";
   h.fail = false;
+  h.role = null;
+  h.afters = [];
+  h.inserts = [];
+  h.deletes = 0;
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -152,5 +181,49 @@ describe("/api/chat — 수업 도우미", () => {
     h.stop = "end_turn";
     h.fail = true;
     expect(await (await ask(one)).text()).toBe("1월 개강은 \n(답을 끝까지 만들지 못했어요. 잠시 뒤 다시 물어봐 주세요.)");
+  });
+
+  it("대화 기록 — 답을 다 보낸 뒤 질문 · 답 · 묻는 사람 갈래만 적고 90일 지난 줄을 지운다 (누가 물었는지는 없다)", async () => {
+    const conv = "3f2b6c1e-8a4d-4c2b-9e1f-0a1b2c3d4e5f";
+    expect(await (await ask({ ...one, conversation: conv })).text()).toBe("1월 개강은 1/4(월)이에요.");
+    expect(h.afters).toHaveLength(1);
+    await h.afters[0]();
+    expect(h.inserts).toEqual([
+      { table: "chat_logs", conversation: conv, turn: 1, asker: "visitor", question: "1월 개강일이 언제예요?", answer: "1월 개강은 1/4(월)이에요.", outcome: "ok" },
+    ]);
+    expect(h.deletes).toBe(1);
+    expect(JSON.stringify(h.inserts)).not.toMatch(/1\.2\.3\.4|u-1/);
+  });
+
+  it("대화 기록 — 수강생 · 강사 갈래, 이어 물은 차례, 답하지 않음 · 끊김, 이상한 묶음 값은 버린다", async () => {
+    h.user = { id: "u-1" };
+    h.mine = { summary: ["2027년 1월 수강 중 — 650+ 왕기초반"], days: [] };
+    const two = { messages: [...one.messages, { role: "assistant", content: "1/4(월)이에요." }, { role: "user", content: "종강은요?" }], conversation: "not-a-uuid" };
+    await (await ask(two)).text();
+    await h.afters[0]();
+    expect(h.inserts[0]).toMatchObject({ asker: "student", turn: 2, question: "종강은요?", conversation: null });
+    expect(JSON.stringify(h.inserts[0])).not.toContain("u-1");
+
+    h.role = "instructor";
+    h.chunks = [];
+    h.stop = "refusal";
+    await (await ask(one)).text();
+    await h.afters[1]();
+    expect(h.inserts[1]).toMatchObject({ asker: "staff", outcome: "refusal" });
+
+    h.role = null;
+    h.mine = null;
+    h.chunks = ["1월 "];
+    h.stop = "end_turn";
+    h.fail = true;
+    await (await ask(one)).text();
+    await h.afters[2]();
+    expect(h.inserts[2]).toMatchObject({ asker: "member", outcome: "error" });
+  });
+
+  it("거절된 요청(한도 · 키 없음)은 기록하지 않는다 — 답이 없으니", async () => {
+    h.quota = { data: false, error: null };
+    await ask(one);
+    expect(h.afters).toHaveLength(0);
   });
 });

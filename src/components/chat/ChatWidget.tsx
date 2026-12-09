@@ -59,6 +59,8 @@ export function ChatWidget({ signedIn }: { signedIn: boolean }) {
   const abortRef = useRef<AbortController | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  // 이 창의 대화 묶음 값 — 무작위라 사람과 잇지 않는다. 강사가 대화 기록에서 이어 물은 질문을 한데 본다 (`chat_logs.conversation`)
+  const conversationRef = useRef<string | null>(null);
 
   const panelRef = useRef<HTMLDivElement>(null);
 
@@ -118,6 +120,17 @@ export function ChatWidget({ signedIn }: { signedIn: boolean }) {
   // 관리자 화면에는 없다. 숙제제출 화면은 같은 자리에 제출 막대(bar-above-nav)가 붙어 단추가 그것을 가린다
   if (pathname.startsWith("/admin") || pathname.startsWith("/my/homework")) return null;
 
+  function conversationId(): string | null {
+    if (!conversationRef.current) {
+      try {
+        conversationRef.current = crypto.randomUUID();
+      } catch {
+        return null;
+      }
+    }
+    return conversationRef.current;
+  }
+
   async function ask(question: string) {
     const q = question.trim();
     if (!q || busy || q.length > CHAT_MAX_INPUT) return;
@@ -133,7 +146,7 @@ export function ChatWidget({ signedIn }: { signedIn: boolean }) {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ messages: [...history, { role: "user", content: q }] }),
+        body: JSON.stringify({ messages: [...history, { role: "user", content: q }], conversation: conversationId() }),
         signal: abort.signal,
       });
       if (!res.ok || !res.body) {
@@ -167,10 +180,13 @@ export function ChatWidget({ signedIn }: { signedIn: boolean }) {
           type="button"
           onClick={() => setOpen(true)}
           aria-label="수업 도우미 열기"
-          className="fixed right-4 bottom-[calc(4.75rem+var(--safe-bottom)-var(--vv-shift,0px))] z-40 flex items-center gap-1.5 rounded-full bg-brand-500 py-2.5 pr-4 pl-3 text-sm font-black text-white shadow-pink transition hover:bg-brand-600 md:right-6 md:bottom-6"
+          className="fixed right-4 bottom-[calc(4.75rem+var(--safe-bottom)-var(--vv-shift,0px))] z-40 flex items-center gap-2 rounded-full bg-brand-500 py-1.5 pr-4 pl-1.5 text-sm font-black text-white shadow-pink transition hover:bg-brand-600 md:right-6 md:bottom-6"
         >
-          <Icon name="contact" size={22} className="brightness-0 invert" />
-          수업 도우미
+          {/* AI 챗봇 아이콘(말풍선 속 로봇)은 색 그대로 — 흰 동그라미 위에 둔다 (2026-12-09 Alan "AI챗봇이라는 느낌이 조금 없어") */}
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-white">
+            <Icon name="chatbot" size={24} />
+          </span>
+          AI 수업 도우미
         </button>
       )}
 
@@ -183,10 +199,10 @@ export function ChatWidget({ signedIn }: { signedIn: boolean }) {
           className="follow-screen fixed inset-0 z-[60] flex flex-col bg-paper md:inset-auto md:right-6 md:bottom-6 md:h-[34rem] md:max-h-[calc(100dvh-3rem)] md:w-[24rem] md:overflow-hidden md:rounded-2xl md:border md:border-line md:shadow-soft"
         >
           <div className="flex items-center gap-3 border-b border-line px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3">
-            <Icon name="contact" size={28} />
+            <Icon name="chatbot" size={32} />
             <div className="min-w-0 flex-1">
-              <p className="font-black text-ink">수업 도우미</p>
-              <p className="text-xs text-slate">이번 달 · 다음 달 반 편성과 일정표로 답해요</p>
+              <p className="font-black text-ink">AI 수업 도우미</p>
+              <p className="text-xs text-slate">이번 달 · 다음 달 반 편성과 학원 안내로 답해요</p>
             </div>
             <button type="button" onClick={() => setOpen(false)} aria-label="수업 도우미 닫기" className="rounded-full p-2 text-slate transition hover:bg-brand-50 hover:text-ink">
               <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true">
@@ -197,7 +213,7 @@ export function ChatWidget({ signedIn }: { signedIn: boolean }) {
 
           <div ref={listRef} className="flex-1 space-y-3 overflow-y-auto px-4 py-4" aria-live="polite">
             <p className="max-w-[85%] rounded-2xl rounded-tl-md bg-brand-50 px-3.5 py-2.5 text-sm leading-relaxed text-ink">
-              안녕하세요! 역전토익 수업 도우미예요. 개강일 · 수업일 · 시간표 · 특강 일정을 물어보세요.
+              안녕하세요! 역전토익 AI 수업 도우미예요. 개강일 · 시간표 · 특강 일정, 숙제 · 출석 · 등업 방법, 학원 위치 · 환불 규정을 물어보세요.
               {signedIn ? " 로그인하셔서 내 반 기준으로도 답해 드려요." : " 로그인하면 내 반 기준으로도 답해 드려요."}
             </p>
             {lines.length === 0 && (
@@ -262,7 +278,8 @@ export function ChatWidget({ signedIn }: { signedIn: boolean }) {
               </button>
             </div>
             <p className="mt-1.5 text-[11px] leading-snug text-slate">
-              AI 답이라 틀릴 수 있어요. 질문은 답을 만들려고 Anthropic(미국)의 AI 로 보내지고 이 사이트에 저장하지 않아요. 이름 · 전화번호는 적지 마세요.
+              AI 답이라 틀릴 수 있어요. 질문은 답을 만들려고 Anthropic(미국)의 AI 로 보내져요. 답을 고치려고 질문과 답을 누가 물었는지 없이 90일 동안
+              보관해요. 이름 · 전화번호는 적지 마세요.
             </p>
           </form>
         </div>
