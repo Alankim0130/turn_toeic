@@ -86,6 +86,14 @@ describe("수업 정보 글 — 그 달 반 편성 · 일정표", () => {
     const feb = formatChatTerm({ ...JAN, month: 2, mwf: ["2027-02-12", "2027-02-13"], ttf: ["2027-02-19"] });
     expect(feb).toContain("월수금 반 2/12(금) · 화목금 반 2/19(금)");
     expect(feb).toContain("- 주말 수업: 2/13(토) 월수금 반");
+    // 강의 변경 · 이월 마감 — 주5일반은 두 반 수업일을 합쳐 3번째, 월수금 · 화목금 반은 2번째 (2027년 1월 실제 달력)
+    const jan = formatChatTerm({
+      ...JAN,
+      mwf: ["2027-01-04", "2027-01-06", "2027-01-11", "2027-01-13"],
+      ttf: ["2027-01-05", "2027-01-07", "2027-01-08", "2027-01-12"],
+    });
+    expect(jan).toContain("- 강의 변경 · 이월 마감 (개강일 포함): 주5일반 1/6(수)까지 · 월수금 반 1/6(수)까지 · 화목금 반 1/7(목)까지");
+    expect(formatChatTerm({ ...JAN, opens: null })).not.toContain("강의 변경");
     // 금요일이 없는 달은 그 줄을 넣지 않는다
     expect(formatChatTerm({ ...JAN, ttf: ["2027-01-05"] })).not.toContain("금요일 수업");
   });
@@ -113,6 +121,9 @@ describe("수업 정보 글 — 그 달 반 편성 · 일정표", () => {
     expect(sys).toContain("요일을 스스로 계산하지 않는다");
     expect(sys).toContain("상담 안내를 덧붙이지 않는다");
     expect(sys).toContain("로그인 이야기를 하지 않는다");
+    // 메뉴는 이 사이트 것 — 교재 주문을 YBM 사이트에서 한다고 답했다 (2026-12-09 운영)
+    expect(sys).toContain("다른 일을 YBM 사이트에서 한다고 말하지 않는다");
+    expect(sys).toContain("이 사이트의 불라방교재주문 메뉴");
     // 오늘 날짜 · 학생 본인의 반은 캐시되는 앞부분에 넣지 않는다
     expect(sys).not.toMatch(/오늘은/);
   });
