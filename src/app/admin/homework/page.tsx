@@ -11,6 +11,7 @@ import { classDayLabel, HOMEWORK_SUBJECTS, type HomeworkSubject, homeworkFileKin
 import { isStaff, requireCrew } from "@/lib/auth";
 import { getProfileNames, getStaffPhones, type PersonName } from "../_lib/profile-names";
 import { earlySubmissionIds } from "./_lib/early";
+import { isPastRetention } from "@/lib/student-file-retention";
 
 export const metadata: Metadata = { title: "숙제점검", robots: { index: false } };
 
@@ -309,8 +310,10 @@ function toRows(
 ): HomeworkRow[] {
   return subs.map((s) => {
     const files = [...(s.homework_files ?? [])].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id - b.id);
+    // 올린 지 30일이 지난 파일은 지웠다 (2026-12-09 Alan, `student-file-retention.ts`) — 개수(`sub` · `meta`)는 그대로, 보기 · 듣기에서만 뺀다
+    const kept = files.filter((f) => !isPastRetention(f.created_at));
     // 사진(넘겨 보기) · 음성(플레이어, 2026-10-07) · 그 밖(옛 첨부, 링크) — 가르는 곳은 `homeworkFileKind` 한곳이다
-    const ofKind = (k: ReturnType<typeof homeworkFileKind>) => files.filter((f) => homeworkFileKind(f.content_type) === k).map((f) => ({ id: f.id, name: f.file_name }));
+    const ofKind = (k: ReturnType<typeof homeworkFileKind>) => kept.filter((f) => homeworkFileKind(f.content_type) === k).map((f) => ({ id: f.id, name: f.file_name }));
     const at = formatDate(s.created_at, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
     const parts = [s.class_date ? `${classDayLabel(s.class_date)} 수업` : null, homeworkFilesLabel(files) || null].filter(Boolean) as string[];
     const checked = s.status === "checked";
@@ -335,6 +338,7 @@ function toRows(
       photos: ofKind("photo"),
       audios: ofKind("audio"),
       files: ofKind("other"),
+      purged: files.length - kept.length,
       early: early.has(s.id),
     };
   });

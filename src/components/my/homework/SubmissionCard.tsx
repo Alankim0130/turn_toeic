@@ -2,6 +2,7 @@ import { AudioPlayer } from "@/components/lc/AudioPlayer";
 import { Icon } from "@/components/ui/Icon";
 import { cn, formatDate } from "@/lib/utils";
 import { classDayLabel, HOMEWORK_STATUS_LABEL, homeworkFileKind, homeworkFilesLabel, homeworkLabel } from "@/lib/homework";
+import { isPastRetention, PURGED_NOTE } from "@/lib/student-file-retention";
 import { DeleteSubmissionButton } from "./DeleteSubmissionButton";
 
 export type SubmissionLite = {
@@ -38,7 +39,10 @@ export type SubmissionLite = {
  */
 export function SubmissionCard({ submission: s, highlight = false }: { submission: SubmissionLite; highlight?: boolean }) {
   const checked = s.status === "checked";
-  const files = [...(s.homework_files ?? [])].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id - b.id);
+  const all = [...(s.homework_files ?? [])].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id - b.id);
+  // 올린 지 30일이 지난 파일은 지웠다 (2026-12-09 Alan) — 개수와 함께 한 줄만 남긴다 (`student-file-retention.ts`)
+  const gone = all.filter((f) => isPastRetention(f.created_at));
+  const files = all.filter((f) => !isPastRetention(f.created_at));
   // 음성은 플레이어로, 나머지(사진 · 옛 첨부)는 예전처럼 칸으로 — 가르는 곳은 `homeworkFileKind` 한곳이다
   const audios = files.filter((f) => homeworkFileKind(f.content_type) === "audio");
   const tiles = files.filter((f) => homeworkFileKind(f.content_type) !== "audio");
@@ -132,6 +136,11 @@ export function SubmissionCard({ submission: s, highlight = false }: { submissio
             </ul>
           )}
         </details>
+      )}
+      {gone.length > 0 && (
+        <p className="mt-3 text-xs font-semibold text-mist">
+          {homeworkFilesLabel(gone)} · {PURGED_NOTE}
+        </p>
       )}
     </article>
   );

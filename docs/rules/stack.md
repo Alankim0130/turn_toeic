@@ -6,6 +6,8 @@
 - **Next.js** (App Router) + TypeScript
 - **Supabase** — Auth, Postgres, Storage, Edge Functions, RLS
 - 배포: Vercel (`main` 에 푸시하면 자동 배포)
+- **요금제: Supabase Pro · Vercel Pro.** 2026-12-09 Alan 이 Supabase **사용량 상한(Spend cap)을 껐다** — 포함량을 넘으면 막히지 않고 요금이 붙는다.
+  넘기 쉬웠던 것(이미지 변환 · 저장 공간)은 같은 날 줄였다 (`docs/rules/student-files.md`).
 - **DB 마이그레이션도 `main` 에 머지하면 자동 적용된다** (2026-09-16 Alan 설정 — Supabase 의 GitHub 연동:
   Deploy to production 켬 / production branch `main` / working directory `.`).
   그래서 `supabase/migrations/` 에 파일을 더하고 머지하면 끝이다 — **노트북에서 `supabase db push` 를 따로 하지 않는다.**

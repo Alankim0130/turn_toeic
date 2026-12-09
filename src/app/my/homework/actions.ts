@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { homeworkFilesError, homeworkFolder, isSubject, levelsOfDay } from "@/lib/homework";
 import { isFutureClass } from "@/lib/homework-day";
 import { todayKST } from "@/lib/utils";
+import { withThumbPaths } from "@/lib/photo-paths";
 import { isSafeObjectPath, type UploadedFile } from "@/lib/upload";
 
 export type HomeworkResult = { ok: boolean; error?: string; id?: number };
@@ -126,7 +127,8 @@ export async function deleteHomeworkSubmission(id: number): Promise<HomeworkResu
   const { data: deleted, error } = await supabase.from("homework_submissions").delete().eq("id", id).eq("user_id", user.id).select("id");
   if (error) return { ok: false, error: "취소하지 못했어요. 잠시 후 다시 시도해 주세요." };
   if (!deleted?.length) return { ok: false, error: "점검이 끝난 숙제는 취소할 수 없어요." };
-  if (files?.length) await supabase.storage.from(BUCKET).remove(files.map((f) => f.file_path));
+  // 줄여 올린 사진의 썸네일도 같이 (`photo-paths.ts`)
+  if (files?.length) await supabase.storage.from(BUCKET).remove(withThumbPaths(files.map((f) => f.file_path)));
 
   revalidateHomework();
   return { ok: true };

@@ -17,6 +17,8 @@ const h = vi.hoisted(() => ({ removed: [] as string[][], refresh: 0, mode: "thro
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => void (h.refresh += 1), push() {} }) }));
 vi.mock("@/lib/upload-client", () => ({
   uploadFile: async (_b: string, p: string, f: File) => ({ path: p, name: f.name, size: f.size, type: f.type }),
+  // 사진은 줄여서 올린다 (2026-12-09 — `uploadPhoto`)
+  uploadPhoto: async (_b: string, folder: string, f: File) => ({ path: `${folder}/p-c.jpg`, name: f.name, size: f.size, type: "image/jpeg" }),
   removeUploaded: async (_b: string, paths: string[]) => void h.removed.push(paths),
 }));
 vi.mock("@/app/my/homework/actions", () => ({

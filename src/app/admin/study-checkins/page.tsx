@@ -13,6 +13,7 @@ import { CheckinRoster } from "@/components/admin/studies/CheckinRoster";
 import { CheckinBoard, type CheckinGroup, type CheckinRow } from "@/components/admin/study-checkins/CheckinBoard";
 import { STUDY_LEVEL_ALL, studyLevelLabel, studyLevelsOf, materialVisibleTo, termParam } from "@/lib/study";
 import { isCheckinChecked } from "@/lib/study-checkin";
+import { isPastRetention } from "@/lib/student-file-retention";
 import { week5SectionIds, collapseWeek5 } from "@/lib/week5";
 import { requireCrew } from "@/lib/auth";
 import { pickTerm, termLabel, sectionChip, type TermLite } from "../_lib/queries";
@@ -290,7 +291,9 @@ function boardGroups(input: {
     const round = m.seq ? `${m.seq}회차 · ` : "";
     const rows: CheckinRow[] = shown.map((c) => {
       const classes = input.classesOf.get(c.user_id) ?? [];
-      const photos = [...c.study_checkin_files].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id - b.id).map((f) => ({ id: f.id, name: f.file_name }));
+      const sorted = [...c.study_checkin_files].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id - b.id);
+      // 올린 지 30일이 지난 사진은 지웠다 (2026-12-09 Alan, `student-file-retention.ts`) — 줄의 `사진 N장` 은 그대로, 넘겨 보기에서만 뺀다
+      const photos = sorted.filter((f) => !isPastRetention(f.created_at)).map((f) => ({ id: f.id, name: f.file_name }));
       const checked = isCheckinChecked(c.status);
       const checker = c.checked_by ? input.nameOf(c.checked_by) : null;
       const at = short(c.created_at);
@@ -298,7 +301,7 @@ function boardGroups(input: {
         id: c.id,
         name: input.nameOf(c.user_id),
         classes,
-        sub: [classes.join(" · ") || "반 미배정", `사진 ${photos.length}장`, c.note ? "메모" : null].filter(Boolean).join(" · "),
+        sub: [classes.join(" · ") || "반 미배정", `사진 ${sorted.length}장`, c.note ? "메모" : null].filter(Boolean).join(" · "),
         at,
         meta: [
           `${round}${day} 자료`,
@@ -311,6 +314,7 @@ function boardGroups(input: {
         note: c.note,
         feedback: c.feedback,
         photos,
+        purged: sorted.length - photos.length,
       };
     });
     const signups = input.signupCountFor(m.level);

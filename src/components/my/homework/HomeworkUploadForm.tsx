@@ -22,7 +22,7 @@ import { shortDay } from "@/lib/homework-missing";
 import { recordingName } from "@/lib/homework-recorder";
 import { formatBytes } from "@/lib/study";
 import { contentTypeOf, MB, objectName, type UploadedFile } from "@/lib/upload";
-import { removeUploaded, uploadFile } from "@/lib/upload-client";
+import { removeUploaded, uploadFile, uploadPhoto } from "@/lib/upload-client";
 
 const BUCKET = "homework";
 
@@ -184,7 +184,11 @@ export function HomeworkUploadForm({
       const folder = homeworkFolder(userId, level, subject);
       for (let i = 0; i < picked.length; i++) {
         setProgress(`파일 ${i + 1} / ${picked.length} 올리는 중…`);
-        uploaded.push(await uploadFile(BUCKET, `${folder}/${objectName(picked[i].file)}`, picked[i].file, picked[i].type));
+        const p = picked[i];
+        // 사진은 줄여서(본 사진 + 썸네일) 올린다 — 2026-12-09 Alan "사진미리보기 용량을 줄이는 거" (`photo-paths.ts`). 음성은 그대로
+        uploaded.push(
+          p.type.startsWith("image/") ? await uploadPhoto(BUCKET, folder, p.file, p.type) : await uploadFile(BUCKET, `${folder}/${objectName(p.file)}`, p.file, p.type),
+        );
       }
       setProgress("제출하는 중…");
       sent = true;

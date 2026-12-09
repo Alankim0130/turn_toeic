@@ -26,6 +26,8 @@ export type HomeworkRow = {
   audios: { id: number; name: string }[];
   /** 사진도 음성도 아닌 첨부 (옛 제출) */
   files: { id: number; name: string }[];
+  /** 올린 지 30일이 지나 지운 파일 수 (2026-12-09 Alan) — 팝업에 `PURGED_NOTE` 한 줄. 위 세 목록에는 들어 있지 않다 */
+  purged: number;
   /**
    * 수업 전에 낸 숙제 — 그 수업 날짜가 오기 전(또는 그 날 첫 수업 시작 전)에 냈다 (2026-10-30 문라경 학생). 지난 수업 숙제를 이 날짜로 잘못 냈을 수 있다.
    * 이름 검색에서만 센다 (`_lib/early.ts`)

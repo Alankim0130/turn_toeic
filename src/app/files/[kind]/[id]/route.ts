@@ -1,5 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { FILE_MESSAGE_HEADER } from "@/lib/file-download";
+import { isShrunkPhotoPath, shrunkPathForWidth } from "@/lib/photo-paths";
+import { isPastRetention, PURGED_NOTE } from "@/lib/student-file-retention";
 import { isAudioType, isImageType } from "@/lib/upload";
 import { COVER_REDIRECT_MAX_AGE, stableCoverUrl } from "@/lib/stable-signed-url";
 
@@ -25,6 +28,8 @@ import { COVER_REDIRECT_MAX_AGE, stableCoverUrl } from "@/lib/stable-signed-url"
  *    **LC 교재 표지만 예외** (2026-10-09 Alan "Lc음원듣기에서도 교재 이미지 불러오는게 시간이 쫌 걸려") — 하루 동안 모두가 같은 서명 주소를 쓴다
  *    (`stableCoverUrl`, 서비스 롤). 볼 수 있는지는 그 전에 사용자 세션으로 하는 행 조회(RLS)가 정한다. 까닭은 src/lib/stable-signed-url.ts 머리말.
  *  - ?download=1 은 원본 파일명으로 내려받기, 숙제 사진·인증 사진·교재 이미지는 ?w=400 으로 썸네일 (숙제 음성 파일은 ?w 를 무시하고 그대로 준다).
+ *    **2026-12-09 부터 숙제 · 인증 사진은 브라우저에서 줄여 올린다** — 그 사진(`{uuid}-c.jpg`)은 변환 없이 썸네일 파일(`-c.t.jpg`) · 본 사진을 준다 (`photo-paths.ts`).
+ *  - 숙제 · 인증 파일은 올린 지 30일이 지나면 지운다 (`student-file-retention.ts`) — 올린 시각으로 가려 그 id 는 410 과 "보관 기간 30일이 지나 지웠어요".
  *  - 로그인 확인은 접속 토큰의 서명(`getClaims`)이다 — 화면과 같다 (CLAUDE.md "화면 전환 속도" 3). 볼 수 있는지는 행 조회와 저장소 정책이 정한다.
  */
 const BUCKET = {
@@ -42,6 +47,13 @@ const BUCKET = {
   transfer: "textbook-transfers",
 } as const;
 type Kind = keyof typeof BUCKET;
+
+/** 30일이 지나 지운 숙제 · 인증 파일 (2026-12-09) — 없는 파일과 달리 까닭을 알려 준다. 받기 버튼이 글을 띄우도록 `x-file-message` */
+const purged = () =>
+  new NextResponse(`${PURGED_NOTE}.`, {
+    status: 410,
+    headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "private, no-store", [FILE_MESSAGE_HEADER]: "1" },
+  });
 
 const notFound = () =>
   new NextResponse("파일을 찾을 수 없거나 열람 권한이 없어요.", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "private, no-store" } });
@@ -61,6 +73,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   }
 
   const cols = "file_path, file_name, content_type";
+  // 숙제 · 인증 파일은 30일이 지나면 지운다 (2026-12-09 Alan, `student-file-retention.ts`) — 올린 시각을 같이 읽는다.
+  // 지운 표시(`purged_at`)가 아니라 시각으로 가른다: 배포 사이(칸이 아직 없을 때)에도 사진이 깨지지 않고, 화면 · 크론이 같은 날짜로 판정한다
+  const purgeCols = `${cols}, created_at`;
   const { data: row } =
     kind === "material"
       ? await supabase.from("study_materials").select(cols).eq("id", id).maybeSingle()
@@ -71,7 +86,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       : kind === "notice"
         ? await supabase.from("class_notice_files").select(cols).eq("id", id).maybeSingle()
       : kind === "checkin"
-        ? await supabase.from("study_checkin_files").select(cols).eq("id", id).maybeSingle()
+        ? await supabase.from("study_checkin_files").select(purgeCols).eq("id", id).maybeSingle()
       : kind === "board"
         ? await supabase.from("staff_post_files").select(cols).eq("id", id).maybeSingle()
       : kind === "lecture"
@@ -81,15 +96,28 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       : kind === "transfer"
         ? await supabase.from("textbook_orders").select("file_path:transfer_path, file_name:transfer_name, content_type:transfer_type").eq("id", id).maybeSingle()
       : kind === "homework"
-        ? await supabase.from("homework_files").select(cols).eq("id", id).maybeSingle()
+        ? await supabase.from("homework_files").select(purgeCols).eq("id", id).maybeSingle()
         : kind === "textbook"
           ? await supabase.from("lc_books").select("file_path:cover_path, file_name:cover_name, content_type:cover_type").eq("id", id).maybeSingle()
           : await supabase.from("lc_audio_tracks").select(cols).eq("id", id).maybeSingle();
   if (!row?.file_path || !row.file_name) return notFound();
+  if ((kind === "homework" || kind === "checkin") && isPastRetention((row as { created_at?: string | null }).created_at)) return purged();
 
   const sp = request.nextUrl.searchParams;
   const width = Number(sp.get("w"));
   const thumb = (kind === "homework" || kind === "checkin" || kind === "textbook" || kind === "transfer") && isImageType(row.content_type) && width >= 80 && width <= 1200;
+
+  // 브라우저에서 줄여 올린 사진(2026-12-09, `photo-paths.ts`) — 변환을 부르지 않고 썸네일 · 본 사진 파일을 그대로 준다.
+  // 썸네일이 없으면(올리다 끊긴 경우 등) 본 사진으로 — 사진이 깨지지 않게
+  if ((kind === "homework" || kind === "checkin") && isShrunkPhotoPath(row.file_path)) {
+    const bucket = supabase.storage.from(BUCKET[kind]);
+    const want = thumb ? shrunkPathForWidth(row.file_path, width) : row.file_path;
+    let signed = await bucket.createSignedUrl(want, 10 * 60);
+    if ((signed.error || !signed.data?.signedUrl) && want !== row.file_path) signed = await bucket.createSignedUrl(row.file_path, 10 * 60);
+    if (signed.error || !signed.data?.signedUrl) return notFound();
+    const shrunkUrl = sp.get("download") === "1" && !thumb ? `${signed.data.signedUrl}&download=${encodeURIComponent(row.file_name)}` : signed.data.signedUrl;
+    return NextResponse.redirect(shrunkUrl, { status: 302, headers: { "Cache-Control": "private, no-store" } });
+  }
   // LC 교재 표지 — 하루 동안 같은 서명 주소 · 브라우저가 12시간 기억 (stable-signed-url.ts 머리말). 위에서 로그인한 사람의 세션으로
   // 표지 행을 읽었다 = 볼 수 있다. 캐시나 서명이 실패하면 아래 예전 길(그 자리에서 서명)로 간다 — 표지가 깨지지 않게.
   // 크기는 정수만 — 480.0001 처럼 끝없이 다른 값으로 캐시 칸을 늘리지 못하게 (화면은 늘 정수를 쓴다)

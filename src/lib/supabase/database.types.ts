@@ -123,6 +123,7 @@ export type Database = {
           file_path: string
           file_size: number
           id: number
+          purged_at: string | null
         }
         Insert: {
           checkin_id: number
@@ -132,6 +133,7 @@ export type Database = {
           file_path: string
           file_size: number
           id?: never
+          purged_at?: string | null
         }
         Update: {
           checkin_id?: number
@@ -141,6 +143,7 @@ export type Database = {
           file_path?: string
           file_size?: number
           id?: never
+          purged_at?: string | null
         }
         Relationships: [
           {
@@ -1335,6 +1338,7 @@ export type Database = {
           file_path: string
           file_size: number | null
           id: number
+          purged_at: string | null
           submission_id: number
         }
         Insert: {
@@ -1344,6 +1348,7 @@ export type Database = {
           file_path: string
           file_size?: number | null
           id?: number
+          purged_at?: string | null
           submission_id: number
         }
         Update: {
@@ -1353,6 +1358,7 @@ export type Database = {
           file_path?: string
           file_size?: number | null
           id?: number
+          purged_at?: string | null
           submission_id?: number
         }
         Relationships: [

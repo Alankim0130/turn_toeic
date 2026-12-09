@@ -26,7 +26,12 @@ vi.mock("@/app/my/homework/actions", () => ({
   submitHomework: hoisted.submit,
   deleteHomeworkSubmission: async () => ({ ok: true }),
 }));
-vi.mock("@/lib/upload-client", () => ({ uploadFile: hoisted.upload, removeUploaded: hoisted.remove }));
+vi.mock("@/lib/upload-client", () => ({
+  uploadFile: hoisted.upload,
+  // 사진은 줄여서 올린다 (2026-12-09 — `uploadPhoto`). 경로만 만들어 같은 흉내로 보낸다
+  uploadPhoto: (b: string, folder: string, f: File, t?: string) => hoisted.upload(b, `${folder}/${f.name}`, f, t),
+  removeUploaded: hoisted.remove,
+}));
 // 녹음 칸은 이 테스트의 대상이 아니다
 vi.mock("@/components/my/homework/HomeworkRecorder", () => ({ HomeworkRecorder: () => null }));
 

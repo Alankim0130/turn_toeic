@@ -6,8 +6,8 @@ import { deleteStudyCheckin, submitStudyCheckin } from "@/app/my/study/actions";
 import { Icon } from "@/components/ui/Icon";
 import { cn, formatDate } from "@/lib/utils";
 import { CHECKIN_BUCKET, CHECKIN_MAX_NOTE, CHECKIN_MAX_PHOTO_MB, CHECKIN_MAX_PHOTOS, checkinFolder } from "@/lib/study-checkin";
-import { contentTypeOf, MB, objectName, type UploadedFile } from "@/lib/upload";
-import { removeUploaded, uploadFile } from "@/lib/upload-client";
+import { contentTypeOf, MB, type UploadedFile } from "@/lib/upload";
+import { removeUploaded, uploadPhoto } from "@/lib/upload-client";
 
 /** 내 인증 한 건. `checked` = 강사 · 조교가 확인 완료 (2026-10-08 비대면스터디 인증 게시판) — 그 뒤에는 지우고 다시 올릴 수 없다 */
 export type MyCheckin = { id: number; created_at: string; files: number; checked?: boolean };
@@ -71,7 +71,8 @@ export function CheckinPanel({ materialId, userId, checkin }: { materialId: numb
       const folder = checkinFolder(userId, materialId);
       for (let i = 0; i < photos.length; i++) {
         setProgress(`사진 ${i + 1} / ${photos.length} 올리는 중…`);
-        uploaded.push(await uploadFile(CHECKIN_BUCKET, `${folder}/${objectName(photos[i].file)}`, photos[i].file));
+        // 줄여서(본 사진 + 썸네일) 올린다 — 2026-12-09 Alan "사진미리보기 용량을 줄이는 거" (`photo-paths.ts`)
+        uploaded.push(await uploadPhoto(CHECKIN_BUCKET, folder, photos[i].file));
       }
       setProgress("인증하는 중…");
       sent = true;

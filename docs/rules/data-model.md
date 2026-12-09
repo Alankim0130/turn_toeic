@@ -354,8 +354,9 @@ create table homework_submissions (        -- **정규 수업** 숙제 제출 (2
 create table homework_files (              -- 제출 파일 (사진 여러 장 · 음성 파일 — 2026-10-07. 가르는 것은 content_type)
   id            bigint primary key,
   submission_id bigint references homework_submissions on delete cascade,
-  file_path text unique, file_name text, file_size bigint, content_type text
-);
+  file_path text unique, file_name text, file_size bigint, content_type text,
+  purged_at timestamptz                    -- 30일 지나 저장소 파일을 지운 시각 (2026-12-09, 크론 purge-student-files). study_checkin_files 도 같다.
+);                                         -- 학생 insert 는 칸 단위 grant (20261209130000). 줄여 올린 사진은 `{uuid}-c.jpg`, 썸네일 `-c.t.jpg` 는 DB 에 없다 (student-files.md)
 
 create table lc_levels (                   -- LC 음원·교재 레벨 (마이그레이션 20260915103723)
   level      int primary key,              -- 650 | 750 | 850 … 행 추가만으로 탭이 생긴다

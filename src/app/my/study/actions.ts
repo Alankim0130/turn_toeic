@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { CHECKIN_BUCKET, CHECKIN_MAX_NOTE, CHECKIN_MAX_PHOTO_MB, CHECKIN_MAX_PHOTOS, checkinFolder } from "@/lib/study-checkin";
+import { withThumbPaths } from "@/lib/photo-paths";
 import { isSafeObjectPath, MB, type UploadedFile } from "@/lib/upload";
 
 export type CheckinResult = { ok: boolean; error?: string; id?: number };
@@ -93,7 +94,8 @@ export async function deleteStudyCheckin(id: number): Promise<CheckinResult> {
   const { error, count } = await supabase.from("study_checkins").delete({ count: "exact" }).eq("id", id).eq("user_id", user.id);
   if (error || !count) return { ok: false, error: "인증을 지우지 못했어요. 선생님이 이미 확인한 인증은 지울 수 없어요." };
   const paths = (files ?? []).map((f) => f.file_path);
-  if (paths.length) await supabase.storage.from(CHECKIN_BUCKET).remove(paths);
+  // 줄여 올린 사진의 썸네일도 같이 (`photo-paths.ts`)
+  if (paths.length) await supabase.storage.from(CHECKIN_BUCKET).remove(withThumbPaths(paths));
 
   revalidate();
   return { ok: true };

@@ -172,10 +172,10 @@ Vercel 에는 배포 · 환경변수 14개 · 자동 작업 3개 · 도메인 `w
 - [ ] **4-3 환경변수 14개가 다 있는지 센다**
   1. 프로젝트 → Settings → Environment Variables (Production).
   2. `NEXT_PUBLIC_SUPABASE_URL` · `NEXT_PUBLIC_SUPABASE_ANON_KEY` · `SUPABASE_SERVICE_ROLE_KEY` · `NEXT_PUBLIC_SITE_URL` · `GOOGLE_SITE_VERIFICATION`(비어 있어도 된다) · `NAVER_SITE_VERIFICATION` · `NEXT_PUBLIC_VAPID_PUBLIC_KEY` · `VAPID_PRIVATE_KEY` · `VAPID_SUBJECT` · `NAVER_WEBHOOK_SECRET` · `CRON_SECRET` · `YOUTUBE_CLIENT_ID` · `YOUTUBE_CLIENT_SECRET` · `ANTHROPIC_API_KEY`.
-  3. 빠진 것이 있으면 그 기능만 조용히 죽는다 (예: `CRON_SECRET` 이 없으면 Vercel 자동 작업 3개가 거절된다). 각각의 뜻은 부록 표.
-- [ ] **4-4 자동 작업 3개가 잡혀 있는지 본다**
+  3. 빠진 것이 있으면 그 기능만 조용히 죽는다 (예: `CRON_SECRET` 이 없으면 Vercel 자동 작업 4개가 거절된다). 각각의 뜻은 부록 표.
+- [ ] **4-4 자동 작업 4개가 잡혀 있는지 본다**
   1. 프로젝트 → Settings → Cron Jobs.
-  2. `/api/cron/daily-digest`(매일 21:00) · `/api/cron/purge-receipts`(매일 03:20) · `/api/cron/ybm-stats`(매일 04:10) — 한국 시간.
+  2. `/api/cron/daily-digest`(매일 21:00) · `/api/cron/purge-receipts`(매일 03:20) · `/api/cron/purge-student-files`(매일 03:30) · `/api/cron/ybm-stats`(매일 04:10) — 한국 시간.
   3. 코드(`vercel.ts`)에 적혀 있어 프로젝트와 함께 간다. 꺼져 있으면 켠다.
 - [ ] **4-5 도메인 자동 갱신을 확인한다 — 가장 중요한 항목**
   1. 인수자 계정으로 Vercel → 팀의 Domains → `winnertoeic.com`.
@@ -472,6 +472,7 @@ Vercel 에는 배포 · 환경변수 14개 · 자동 작업 3개 · 도메인 `w
 | `cron-history-cleanup` | Supabase | 매일 03:40 | 자동 작업 기록을 7일치만 남긴다 |
 | `daily-digest` | Vercel | 매일 21:00 | 관리자 하루 요약 알림 (개강 7일 전부터 비대면 스터디를 안 열었으면 그 알림이 제목) |
 | `purge-receipts` | Vercel | 매일 03:20 | 판정 뒤 2개월 지난 수강증 원본을 지운다 |
+| `purge-student-files` | Vercel | 매일 03:30 | 올린 지 30일 지난 숙제 사진 · 음성과 비대면 인증 사진을 지운다 (제출 · 점검 기록은 남는다) |
 | `ybm-stats` | Vercel | 매일 04:10 | 랜딩의 YBM 후기 숫자를 갱신한다 |
 
 ### 계정 기록표 (채워 쓰는 표)

@@ -7,6 +7,7 @@ import { PhotoViewer } from "@/components/admin/PhotoViewer";
 import type { HomeworkRow } from "@/components/admin/homework/HomeworkList";
 import { AudioPlayer } from "@/components/lc/AudioPlayer";
 import { Icon } from "@/components/ui/Icon";
+import { PURGED_NOTE } from "@/lib/student-file-retention";
 
 /**
  * 숙제 한 건 — **목록에서 줄을 누르면 열리는 상세 팝업** (2026-09-22 Alan 요청:
@@ -118,7 +119,14 @@ export function HomeworkDetail({ row, onClose }: { row: HomeworkRow; onClose: ()
             </ul>
           )}
 
-          {row.photos.length === 0 && row.audios.length === 0 && row.files.length === 0 && (
+          {/* 올린 지 30일이 지나 지운 파일 (2026-12-09 Alan, `student-file-retention.ts`) */}
+          {row.purged > 0 && (
+            <p className={row.photos.length + row.audios.length > 0 ? "mt-4 rounded-xl2 bg-surface px-4 py-3 text-center text-sm text-mist" : "rounded-xl2 bg-surface px-4 py-6 text-center text-sm text-mist"}>
+              {PURGED_NOTE}
+            </p>
+          )}
+
+          {row.photos.length === 0 && row.audios.length === 0 && row.files.length === 0 && row.purged === 0 && (
             <p className="rounded-xl2 bg-surface px-4 py-6 text-center text-sm text-mist">올린 파일이 없어요.</p>
           )}
 

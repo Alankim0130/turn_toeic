@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { PhotoViewer, type ViewerPhoto } from "@/components/admin/PhotoViewer";
 import { CheckinCheckForm } from "@/components/admin/study-checkins/CheckinCheckForm";
 import { cn } from "@/lib/utils";
+import { PURGED_NOTE } from "@/lib/student-file-retention";
 
 /** 게시판 한 줄 — **글자는 서버가 다 만들어서 넘긴다** (날짜·건수 문구를 클라이언트에서 다시 짓지 않는다) */
 export type CheckinRow = {
@@ -23,6 +24,8 @@ export type CheckinRow = {
   note: string | null;
   feedback: string | null;
   photos: ViewerPhoto[];
+  /** 올린 지 30일이 지나 지운 사진 수 (2026-12-09 Alan) — `photos` 에는 들어 있지 않다 */
+  purged: number;
 };
 
 /** 자료(회차 · 날짜) 하나의 묶음 — 최근 날짜가 위 */
@@ -160,7 +163,7 @@ function CheckinDetail({ row, onClose }: { row: CheckinRow; onClose: () => void 
           {row.photos.length > 0 ? (
             <PhotoViewer photos={row.photos} student={row.name} fileBase="/files/checkin" />
           ) : (
-            <p className="rounded-xl2 bg-surface px-4 py-6 text-center text-sm text-mist">올린 사진이 없어요.</p>
+            <p className="rounded-xl2 bg-surface px-4 py-6 text-center text-sm text-mist">{row.purged > 0 ? PURGED_NOTE : "올린 사진이 없어요."}</p>
           )}
 
           {row.note && (

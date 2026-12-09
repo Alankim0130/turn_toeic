@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { RETENTION_LABEL } from "@/lib/receipt-retention";
+import { STUDENT_FILE_RETENTION_DAYS } from "@/lib/student-file-retention";
 import { site } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -35,6 +36,7 @@ const EFFECTIVE = "2026년 12월 9일";
  * 2026-10-28 수강생 설문(등업 직후 한 번 — OT 종이 설문을 웹으로) — 1 · 2 · 8항에 더했다. 나이는 받지 않는다(다 써야 넘어가는 설문이라 필요 없는 정보를 받지 않는다 —
  * 개인정보 보호법 제16조 제3항). 비워도 되는 칸(직장명 · LC/RC · 소개해 준 분 이름)을 적었다. 보는 사람은 강사 · 관리자뿐이다(조교 아님).
  * 2026-12-09 수업 도우미(챗봇) 대화 기록 — 1 · 2 · 3항에 더하고 4항의 "저장하지 않습니다" 를 뺐다 (누가 물었는지 없이 90일, 강사 · 관리자만 본다).
+ * 같은 날 숙제 사진 · 음성 · 비대면 인증 사진 30일 보관(Alan "한달이 지나면 삭제해버리자") — 3 · 4 · 8항. 날수는 `STUDENT_FILE_RETENTION_DAYS` 한곳에서 읽는다.
  */
 export default function PrivacyPage() {
   return (
@@ -81,6 +83,9 @@ export default function PrivacyPage() {
             <li>
               <b className="text-ink">수강증 원본 이미지</b>는 등업 판정이 끝나고 <b className="text-ink">{RETENTION_LABEL}</b>이 지나면 자동으로 지웁니다. 어떤 반에 배정됐는지의 판정 기록은 남깁니다.
             </li>
+            <li>
+              <b className="text-ink">숙제 사진 · 음성 파일과 비대면 스터디 인증 사진</b>은 올린 날로부터 <b className="text-ink">{STUDENT_FILE_RETENTION_DAYS}일</b>이 지나면 자동으로 지웁니다. 제출 · 점검 · 인증 기록은 남깁니다.
+            </li>
             <li>회원 정보와 학습 기록은 회원이 삭제를 요청하면 지체 없이 지웁니다. 관계 법령이 보존을 요구하는 항목은 그 기간 동안만 따로 보관합니다.</li>
             <li>강사의 유튜브 접근 토큰은 연결을 끊는 즉시 지우고, 구글 쪽 권한도 함께 거둡니다.</li>
             <li>문의 내용은 답변이 끝난 뒤에도 같은 문의를 되짚기 위해 보관하며, 요청하면 지웁니다.</li>
@@ -96,7 +101,7 @@ export default function PrivacyPage() {
           </p>
           <ul className="mt-2 list-disc space-y-1.5 pl-5">
             <li><b className="text-ink">Supabase, Inc.</b> — 데이터베이스 · 파일(수강증 · 숙제 사진과 음성 등) 보관 · 로그인 인증.</li>
-            <li><b className="text-ink">Vercel Inc.</b> — 웹사이트 호스팅과 자동 처리(수강증 보관 기간 정리 등).</li>
+            <li><b className="text-ink">Vercel Inc.</b> — 웹사이트 호스팅과 자동 처리(수강증 · 숙제 파일 보관 기간 정리 등).</li>
             <li><b className="text-ink">Google LLC</b> — 구글 간편 로그인, 강사 유튜브 채널 연결(YouTube Data API).</li>
             <li><b className="text-ink">Kakao Corp.</b> — 카카오 간편 로그인, 카카오톡 채널 상담(카카오톡 안에서 이뤄지며 이 사이트에는 남지 않습니다).</li>
             <li>
@@ -141,7 +146,7 @@ export default function PrivacyPage() {
           <ul className="list-disc space-y-1.5 pl-5">
             <li>모든 통신은 암호화(HTTPS)하고 비밀번호는 복원할 수 없는 형태로만 저장합니다.</li>
             <li>수강증 · 숙제 사진과 음성 · 프로필 사진 같은 파일은 비공개 저장소에 두고 본인과 강사 · 관리자만 볼 수 있도록 접근을 제한합니다. 수강증은 등업 확인을, 숙제 사진과 음성은 숙제 점검을, 비대면 스터디 인증 사진은 스터디 운영을 돕는 조교도 봅니다.</li>
-            <li>수강증 원본은 보관 기간이 지나면 자동으로 지웁니다. 수강증을 읽는 작업은 서버 안에서만 하고 바깥 서비스로 보내지 않습니다.</li>
+            <li>수강증 원본과 숙제 · 인증 파일은 보관 기간이 지나면 자동으로 지웁니다. 수강증을 읽는 작업은 서버 안에서만 하고 바깥 서비스로 보내지 않습니다.</li>
             <li>수강생 설문의 답은 본인과 강사 · 관리자만 볼 수 있습니다. 조교는 볼 수 없습니다.</li>
           </ul>
         </Article>
