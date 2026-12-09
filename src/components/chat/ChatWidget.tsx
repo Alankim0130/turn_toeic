@@ -60,14 +60,53 @@ export function ChatWidget({ signedIn }: { signedIn: boolean }) {
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
+  const panelRef = useRef<HTMLDivElement>(null);
+
   const close = useEffectEvent(() => setOpen(false));
-  // 열려 있을 때만 — Esc 로 닫고 입력 칸에 커서를 둔다
+  // 열려 있을 때만 — Esc 로 닫고, 마우스로 쓰는 PC 에서만 입력 칸에 커서를 둔다.
+  // 휴대폰은 열자마자 키보드가 올라오면 아이폰이 화면을 밀어 올려 창 머리 · 첫 말 · 질문 예시가 가려졌다 (2026-12-09 Alan 아이폰 캡처) — 누를 때 올라오게 둔다
   useEffect(() => {
     if (!open) return;
-    inputRef.current?.focus();
+    if (window.matchMedia?.("(hover: hover) and (pointer: fine)").matches) inputRef.current?.focus();
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+  // 휴대폰(화면 전체 창)은 **지금 보이는 화면(키보드 위)** 에 창을 맞춘다 — 아이폰은 키보드가 올라와도 고정 요소의 칸을 줄이지 않고
+  // 보이는 화면만 밀어 올려서, 창 아래쪽 입력 칸을 보이려고 머리줄이 위로 사라지고 창 밑으로 뒤 페이지가 비쳤다.
+  // 보이는 화면의 위치 · 높이(visualViewport)를 그대로 창에 쓴다. 이때는 `follow-screen` 옮김을 끈다(두 번 옮기지 않게). PC 창(md)은 손대지 않는다
+  useEffect(() => {
+    const el = panelRef.current;
+    const vv = window.visualViewport;
+    if (!open || !el || !vv) return;
+    const wide = window.matchMedia?.("(min-width: 768px)");
+    const fit = () => {
+      if (wide?.matches) {
+        el.style.removeProperty("top");
+        el.style.removeProperty("bottom");
+        el.style.removeProperty("height");
+        el.style.removeProperty("translate");
+        return;
+      }
+      el.style.top = `${Math.max(0, vv.offsetTop)}px`;
+      el.style.bottom = "auto";
+      el.style.height = `${vv.height}px`;
+      el.style.translate = "0 0";
+    };
+    // 키보드가 오르내리면 창 높이가 바뀐다 — 마지막 글이 보이게 맨 아래로
+    const resize = () => {
+      fit();
+      listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
+    };
+    fit();
+    vv.addEventListener("resize", resize);
+    vv.addEventListener("scroll", fit);
+    wide?.addEventListener?.("change", fit);
+    return () => {
+      vv.removeEventListener("resize", resize);
+      vv.removeEventListener("scroll", fit);
+      wide?.removeEventListener?.("change", fit);
+    };
   }, [open]);
   // 새 글이 오면 맨 아래로
   useEffect(() => {
@@ -137,6 +176,7 @@ export function ChatWidget({ signedIn }: { signedIn: boolean }) {
 
       {open && (
         <div
+          ref={panelRef}
           role="dialog"
           aria-modal="true"
           aria-label="수업 도우미"

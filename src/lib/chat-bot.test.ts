@@ -165,6 +165,11 @@ describe("DB · 화면 · 문서", () => {
     expect(w).toMatch(/className="follow-screen fixed inset-0/);
     expect(w).not.toContain("dangerouslySetInnerHTML");
     expect(w).toContain("Anthropic(미국)");
+    // 아이폰 — 열자마자 키보드를 올리지 않고(마우스로 쓰는 PC 만 커서), 휴대폰 창은 보이는 화면(visualViewport)에 맞춘다 (2026-12-09 Alan 캡처)
+    expect(w).toContain('matchMedia?.("(hover: hover) and (pointer: fine)").matches) inputRef.current?.focus()');
+    expect(w).toMatch(/el\.style\.top = `\$\{Math\.max\(0, vv\.offsetTop\)\}px`/);
+    expect(w).toContain("el.style.height = `${vv.height}px`");
+    expect(w).toContain('vv.addEventListener("resize", resize)');
     expect(read("src/app/layout.tsx")).toContain("<ChatWidget signedIn={!!user} />");
   });
 
