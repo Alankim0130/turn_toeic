@@ -6,21 +6,31 @@ import { KakaoChatButton } from "@/components/ui/KakaoChatButton";
 import { todayKST } from "@/lib/utils";
 import { isSpartaProgram, LANDING_PROGRAMS, SEASON_LABEL, seasonOfMonth } from "@/lib/timetable";
 import { madeMonths, sameYm, ymIndex } from "@/lib/timetable-month";
+import { landingMonth, landingTerms } from "@/lib/landing-month";
 import { timeBlockOf } from "@/components/admin/sections/bulk";
 import { TimetableCard, type TimetableCardData } from "./TimetableCard";
 
 /**
  * 목표 점수반별 수업 시간 (timetable_levels · timetable_slots). 매달 편성하는 반과 별개인 대표 시간표.
- * 2026-09-29 부터 시간표는 **달마다 한 벌**이다 — **이번 달 시간표**를 보여 주고, 아직 없으면 가장 가까운 앞선 달 것을 그 달 기준이라고 밝혀 보여 준다.
+ * 2026-09-29 부터 시간표는 **달마다 한 벌**이다 — **이번 달(지금 기수) 시간표**를 보여 주고, 아직 없으면 가장 가까운 앞선 달 것을 그 달 기준이라고 밝혀 보여 준다.
  * 달 시간표가 하나도 없을 때만 예전 두 벌(평달·방학달 기본 줄)로 돌아가고, 그 계절 줄도 없으면 평달 것을 **평달 기준이라고 밝힌다**
  * (잘못된 시간을 그냥 내보내지 않는다).
  * 카드는 과정(한 달 점수보장반 → 스파르타반 → 2주완성반) × 레벨로 나눈다 — 같은 650 이라도 스파르타반은 시간대가 다르다.
  * 2주완성반(2026-10-05)은 같은 레벨 수업의 앞 절반이라 카드에 그렇게 적는다 — 이름은 courses.name 에서 온다.
+ * **다음 달 반이 '모집 중'이면 다음 달 시간표**다 (2026-12-10 Alan — "오늘부터 1월 방학등록이야. 신규생안내는 1월달로 해줘", `landing-month.ts`).
  */
 async function loadTimetable() {
   const supabase = await createClient();
   const today = todayKST();
-  const target = { y: Number(today.slice(0, 4)), m: Number(today.slice(5, 7)) };
+  // 보여 줄 달 — 지금 기수의 달, 다음 달 반이 모집 중이면 다음 달. 기수 · 반을 못 읽으면 지금 기수의 달(예전처럼)
+  const { data: terms } = await supabase.from("terms").select("id, year, month, enrollment_opens_at, closes_at");
+  const { current, next } = landingTerms(terms ?? [], today);
+  let nextRecruiting = false;
+  if (next) {
+    const { count, error } = await supabase.from("class_sections").select("id", { count: "exact", head: true }).eq("term_id", next.id).eq("status", "open");
+    nextRecruiting = !error && (count ?? 0) > 0;
+  }
+  const { ym: target, recruiting } = landingMonth(current, next, nextRecruiting);
   const season = seasonOfMonth(target.m);
   const [{ data }, { data: containerCourses }] = await Promise.all([
     supabase
@@ -72,7 +82,14 @@ async function loadTimetable() {
     .at(-1);
   if (shown) {
     const levels = pick((s) => s.year === shown.y && s.month === shown.m);
-    if (levels.length > 0) return { levels, caption: sameYm(shown, target) ? `${shown.m}월 수업시간표예요.` : `${shown.m}월 기준 시간표예요.` };
+    if (levels.length > 0) {
+      const caption = !sameYm(shown, target)
+        ? `${shown.m}월 기준 시간표예요.`
+        : recruiting
+          ? `${shown.m}월 수업시간표예요. 지금 ${shown.m}월 수강생을 모집하고 있어요.`
+          : `${shown.m}월 수업시간표예요.`;
+      return { levels, caption };
+    }
   }
   // 달 시간표가 없을 때만 예전 두 벌 (기본 줄)
   const wanted = pick((s) => s.year == null && s.season === season);
