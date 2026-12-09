@@ -95,6 +95,10 @@ export default function PrivacyPage() {
             <li><b className="text-ink">Vercel Inc.</b> — 웹사이트 호스팅과 자동 처리(수강증 보관 기간 정리 등).</li>
             <li><b className="text-ink">Google LLC</b> — 구글 간편 로그인, 강사 유튜브 채널 연결(YouTube Data API).</li>
             <li><b className="text-ink">Kakao Corp.</b> — 카카오 간편 로그인, 카카오톡 채널 상담(카카오톡 안에서 이뤄지며 이 사이트에는 남지 않습니다).</li>
+            <li>
+              <b className="text-ink">Anthropic, PBC</b> — 수업 도우미(챗봇)의 답 만들기. 질문 글과 그 달 수업 일정, 로그인한 수강생은 본인의 반 · 수업일만 보내고 이름 · 연락처는 보내지
+              않습니다. 대화는 이 사이트에 저장하지 않습니다.
+            </li>
           </ul>
           <p className="mt-3">
             휴대폰 알림을 켠 경우, 알림은 그 기기의 푸시 서비스(안드로이드 · 크롬은 Google, 아이폰은 Apple 등)를 거쳐 전달됩니다. 알림 내용은 암호화되어 그 서비스가 읽을 수

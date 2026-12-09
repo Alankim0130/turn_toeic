@@ -8,6 +8,7 @@ import { TestModeBanner } from "@/components/layout/TestModeBanner";
 import { PwaRegister } from "@/components/pwa/PwaRegister";
 import { PullToRefresh } from "@/components/pwa/PullToRefresh";
 import { VisibleViewportVars } from "@/components/layout/VisibleViewportVars";
+import { ChatWidget } from "@/components/chat/ChatWidget";
 import { AppSplash } from "@/components/pwa/AppSplash";
 import { StatusBarTint } from "@/components/pwa/StatusBarTint";
 import { IOS_STARTUP_IMAGES } from "@/lib/ios-startup";
@@ -91,6 +92,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <main className="has-bottom-nav min-h-[70vh]">{children}</main>
         <Footer />
         <BottomNav access={{ active: access.active, enrollee: access.enrollee }} />
+        {/* 수업 도우미 챗봇 (2026-12-09 Alan — 방문자도 함께). 관리자 화면에서는 그리지 않는다 */}
+        <ChatWidget signedIn={!!user} />
         <PwaRegister />
         {/* 아이폰 홈 화면 앱에서 키보드를 닫은 뒤 화면이 짧게 남을 때 막대 · 머리줄 · 팝업을 보이는 화면에 맞춘다 (2026-10-22, src/lib/bottom-nav.ts) */}
         <VisibleViewportVars />

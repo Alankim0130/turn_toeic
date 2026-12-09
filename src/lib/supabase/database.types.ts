@@ -3336,6 +3336,10 @@ export type Database = {
         Args: never
         Returns: { pickup_date: string; track: string }[]
       }
+      take_chat_quota: {
+        Args: { p_key: string; p_limit: number; p_global_limit: number }
+        Returns: boolean
+      }
       register_detected_stream: {
         Args: { p_session_date_ids: number[]; p_url: string; p_part?: number }
         Returns: { live_linked: boolean; session_date_id: number }[]

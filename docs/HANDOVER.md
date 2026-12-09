@@ -6,13 +6,13 @@
 
 ## 한눈에 보기
 
-넘길 곳은 **열한 군데**다. 하나라도 빠지면 그 조각만 알런 계정에 남고, 그 계정이 닫히는 날 그 기능만 조용히 멈춘다. 가장 치명적인 것은 **도메인 갱신**과 **Supabase 요금**이다 — 둘 중 하나만 끊겨도 사이트 전체가 선다.
+넘길 곳은 **열두 군데**다. 하나라도 빠지면 그 조각만 알런 계정에 남고, 그 계정이 닫히는 날 그 기능만 조용히 멈춘다. 가장 치명적인 것은 **도메인 갱신**과 **Supabase 요금**이다 — 둘 중 하나만 끊겨도 사이트 전체가 선다.
 
 | # | 어디 | 걸려 있는 것 | 넘기는 법 | 놓치면 |
 | --- | --- | --- | --- | --- |
 | 1 | 사이트 관리자 계정 | 관리자 화면 전체 | 인수자를 관리자로 올린다 | 인수자가 관리자 화면에 못 들어간다 |
 | 2 | Supabase | 학생 데이터 · 로그인 · 파일 저장소 8곳 · 자동 작업 6개 | 조직에 주인으로 더한다 (또는 프로젝트 이전) | 요금이 끊기면 DB가 멈추고 사이트 전체가 선다 |
-| 3 | Vercel | 배포 · 환경변수 13개 · 자동 작업 3개 | 팀에 주인으로 더한다 (또는 프로젝트 이전) | 배포가 멈추고 수강증 자동 삭제 · 하루 요약 · YBM 통계가 선다 |
+| 3 | Vercel | 배포 · 환경변수 14개 · 자동 작업 3개 | 팀에 주인으로 더한다 (또는 프로젝트 이전) | 배포가 멈추고 수강증 자동 삭제 · 하루 요약 · YBM 통계가 선다 |
 | 4 | 도메인 winnertoeic.com | 사이트 주소 · 로그인 콜백 · 검색 등록 | 프로젝트와 함께 옮기고 자동 갱신 카드를 바꾼다 | 만료되면 사이트 · 로그인이 통째로 죽는다 |
 | 5 | GitHub | 코드 · DB 변경 파일 93개 | 저장소 소유권을 넘기고 배포 연결을 다시 잇는다 | DB 변경이 오류 없이 안 돈다 |
 | 6 | 구글 클라우드 | 구글 로그인 · 유튜브 자동 연결 | 소유자를 더하고 동의 화면 이메일을 바꾼다 | 구글 로그인 · 불라방 자동 연결이 멈춘다 |
@@ -21,6 +21,7 @@
 | 9 | 카카오톡 채널 | 카카오톡 상담 버튼 | 관리자로 초대한 뒤 마스터를 넘긴다 | 상담에 답할 사람이 없다 |
 | 10 | 네이버 서치어드바이저 | 네이버 검색 | 인수자 계정으로 새로 등록한다 | 네이버 검색 현황을 못 본다 |
 | 11 | 그 밖의 링크 | 네이버 예약 · YBM · 인스타그램 · 유튜브 채널 · 소개 영상 | 주인만 확인한다 | 그 버튼 하나만 깨진다 |
+| 12 | Anthropic 콘솔 | 수업 도우미 챗봇 (Claude Haiku 5.5) | 조직에 인수자를 Admin 으로 더하고 결제 카드를 바꾼다. 또는 인수자 조직에서 새 키를 만들어 Vercel `ANTHROPIC_API_KEY` 를 바꾼다 | 챗봇이 "준비 중" 으로 멈춘다 (나머지 사이트는 멀쩡) |
 
 겹치는 기간을 넉넉히 둔다 — **최소 1\~2주, 가능하면 한 기수**(개강 → 등업 → 종강)를 함께 돌린다. 문제는 넘긴 날이 아니라 **다음 결제일과 다음 개강일**에 드러난다.
 
@@ -151,7 +152,7 @@
 
 ## 4단계 · Vercel (사이트 서버) + 도메인
 
-Vercel 에는 배포 · 환경변수 13개 · 자동 작업 3개 · 도메인 `winnertoeic.com` 이 묶여 있다. 도메인은 Vercel 에서 샀으므로 Vercel 안에서 프로젝트와 함께 옮긴다. 끝나면 **자동 갱신 카드가 인수자 것인지** 꼭 본다.
+Vercel 에는 배포 · 환경변수 14개 · 자동 작업 3개 · 도메인 `winnertoeic.com` 이 묶여 있다. 도메인은 Vercel 에서 샀으므로 Vercel 안에서 프로젝트와 함께 옮긴다. 끝나면 **자동 갱신 카드가 인수자 것인지** 꼭 본다.
 
 - [ ] **4-1 지금 요금제를 보고 방법을 고른다**
   1. 알런 Vercel 대시보드 왼쪽 위 팀 이름 옆의 요금제 표시를 본다.
@@ -168,9 +169,9 @@ Vercel 에는 배포 · 환경변수 13개 · 자동 작업 3개 · 도메인 `w
   4. 함께 옮겨지는 도메인 · 환경변수 목록이 뜨면 `winnertoeic.com` 이 있는지 보고 진행한다. 환경변수 · 자동 작업 · Git 연결 · 서버 지역(서울)도 함께 간다.
   5. 10초\~10분 걸린다. 그동안 배포 · 설정 변경을 하지 않는다. 사이트는 멈추지 않는다.
   6. 도메인은 Vercel 에서 산 것이라 **새 팀이 주인이 되고 갱신 요금도 새 팀에 청구**된다 (프로젝트가 쓰는 최상위 도메인일 때).
-- [ ] **4-3 환경변수 13개가 다 있는지 센다**
+- [ ] **4-3 환경변수 14개가 다 있는지 센다**
   1. 프로젝트 → Settings → Environment Variables (Production).
-  2. `NEXT_PUBLIC_SUPABASE_URL` · `NEXT_PUBLIC_SUPABASE_ANON_KEY` · `SUPABASE_SERVICE_ROLE_KEY` · `NEXT_PUBLIC_SITE_URL` · `GOOGLE_SITE_VERIFICATION`(비어 있어도 된다) · `NAVER_SITE_VERIFICATION` · `NEXT_PUBLIC_VAPID_PUBLIC_KEY` · `VAPID_PRIVATE_KEY` · `VAPID_SUBJECT` · `NAVER_WEBHOOK_SECRET` · `CRON_SECRET` · `YOUTUBE_CLIENT_ID` · `YOUTUBE_CLIENT_SECRET`.
+  2. `NEXT_PUBLIC_SUPABASE_URL` · `NEXT_PUBLIC_SUPABASE_ANON_KEY` · `SUPABASE_SERVICE_ROLE_KEY` · `NEXT_PUBLIC_SITE_URL` · `GOOGLE_SITE_VERIFICATION`(비어 있어도 된다) · `NAVER_SITE_VERIFICATION` · `NEXT_PUBLIC_VAPID_PUBLIC_KEY` · `VAPID_PRIVATE_KEY` · `VAPID_SUBJECT` · `NAVER_WEBHOOK_SECRET` · `CRON_SECRET` · `YOUTUBE_CLIENT_ID` · `YOUTUBE_CLIENT_SECRET` · `ANTHROPIC_API_KEY`.
   3. 빠진 것이 있으면 그 기능만 조용히 죽는다 (예: `CRON_SECRET` 이 없으면 Vercel 자동 작업 3개가 거절된다). 각각의 뜻은 부록 표.
 - [ ] **4-4 자동 작업 3개가 잡혀 있는지 본다**
   1. 프로젝트 → Settings → Cron Jobs.
@@ -438,7 +439,7 @@ Vercel 에는 배포 · 환경변수 13개 · 자동 작업 3개 · 도메인 `w
 
 값은 어디에도 적지 않는다 — 이름과 뜻만이다. 값은 각 서비스 화면에서 본다.
 
-### 환경변수 13개 (Vercel)
+### 환경변수 14개 (Vercel)
 
 | 이름 | 무엇 | 빠지면 |
 | --- | --- | --- |
@@ -452,6 +453,7 @@ Vercel 에는 배포 · 환경변수 13개 · 자동 작업 3개 · 도메인 `w
 | `CRON_SECRET` | Vercel 자동 작업 인증 | 하루 요약 · 수강증 삭제 · YBM 통계가 거절된다 |
 | `NAVER_WEBHOOK_SECRET` | 예전 네이버 알림 연결 (지금 안 씀) | 영향 없음 |
 | `YOUTUBE_CLIENT_ID` · `YOUTUBE_CLIENT_SECRET` | 유튜브 자동 연결 | 불라방 자동 연결 · 다시보기 자동 등록이 멈춘다 |
+| `ANTHROPIC_API_KEY` | 수업 도우미 챗봇 (Anthropic 콘솔 키 — 첫토익 키와 따로) | 챗봇이 "준비 중" 으로 답하지 않는다 (나머지는 멀쩡) |
 
 개발용 세 개(`SUPABASE_PROJECT_REF` · `SUPABASE_DB_PASSWORD` · `SUPABASE_ACCESS_TOKEN`)는 Vercel 에 없어도 된다. 그 밖의 비밀은 Supabase 설정(구글 · 카카오 로그인 키)과 DB 안(`app_cron_secret`)에 있다.
 
@@ -486,6 +488,7 @@ Vercel 에는 배포 · 환경변수 13개 · 자동 작업 3개 · 도메인 `w
 | 카카오 디벨로퍼스 |  |  | — |  |
 | 카카오톡 채널 |  |  | — |  |
 | 네이버 서치어드바이저 |  |  | — |  |
+| Anthropic 콘솔 |  |  |  |  |
 
 ### 도메인을 바꾸게 되면 (지금은 계획 없음)
 

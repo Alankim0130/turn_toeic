@@ -1,0 +1,135 @@
+import { createHash } from "node:crypto";
+import Anthropic from "@anthropic-ai/sdk";
+import { NextResponse, type NextRequest } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { todayKST } from "@/lib/utils";
+import { site, CONTACT_OPTIONS } from "@/lib/site";
+import { HOMEWORK_DUE_TIME } from "@/lib/homework-missing";
+import { loadChatTerms, loadMyClass } from "@/lib/chat-context";
+import {
+  CHAT_LIMIT_ALL,
+  CHAT_LIMIT_MEMBER,
+  CHAT_LIMIT_VISITOR,
+  CHAT_MODEL,
+  CHAT_REFUSAL_TEXT,
+  CHAT_STREAM_ERROR_TEXT,
+  chatSystem,
+  chatVolatile,
+  parseChatTurns,
+  type ChatMyClass,
+} from "@/lib/chat-bot";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * **수업 도우미 챗봇** (2026-12-09 Alan — 방문자도 함께, Claude Haiku 5.5, 첫토익과 키 · 사용량을 따로). 규칙은 `docs/rules/chatbot.md`.
+ * - 키(`ANTHROPIC_API_KEY`)가 없으면 **거절한다**(503) — 화면은 "준비 중" 을 보인다 (fail-closed).
+ * - 같은 사이트에서 부른 것만 받는다(Origin). 질문 수는 하루 한도(`take_chat_quota` — 로그인한 계정 · 방문자 IP 를 가린 값 · 사이트 전체), 세지 못하면 거절.
+ * - 자료는 그 달 반 편성 · 일정표(공통)와, 로그인했으면 **본인의** 반 · 수업일뿐이다 — 이름 · 연락처는 보내지 않는다. 대화는 저장하지 않는다.
+ * - 답은 글자로 흘려 보낸다(text/plain). 화면은 HTML 로 그리지 않는다.
+ */
+export async function POST(request: NextRequest) {
+  const apiKey = process.env.ANTHROPIC_API_KEY;
+  if (!apiKey) return NextResponse.json({ error: "수업 도우미가 아직 준비 중이에요." }, { status: 503 });
+
+  const origin = request.headers.get("origin");
+  if (origin && new URL(origin).host !== request.headers.get("host")) return NextResponse.json({ error: "잘못된 요청이에요." }, { status: 403 });
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "잘못된 요청이에요." }, { status: 400 });
+  }
+  const turns = parseChatTurns(body);
+  if (!turns) return NextResponse.json({ error: "질문을 500자 안으로 적어 주세요." }, { status: 400 });
+
+  const today = todayKST();
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  // 하루 한도 — 로그인한 사람은 계정, 방문자는 IP 를 가린 값(그날만 쓰는 열쇠). 세지 못하면 거절한다 (비용이 걸린 일이라)
+  const admin = createAdminClient();
+  const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || request.headers.get("x-real-ip") || "unknown";
+  const key = user
+    ? `u:${user.id}`
+    : `ip:${createHash("sha256").update(`${today}|${ip}|${process.env.SUPABASE_SERVICE_ROLE_KEY ?? ""}`).digest("hex").slice(0, 32)}`;
+  const { data: allowed, error: quotaError } = await admin.rpc("take_chat_quota", {
+    p_key: key,
+    p_limit: user ? CHAT_LIMIT_MEMBER : CHAT_LIMIT_VISITOR,
+    p_global_limit: CHAT_LIMIT_ALL,
+  });
+  if (quotaError) {
+    console.error(`[chat] 한도를 세지 못했어요: ${quotaError.message}`);
+    return NextResponse.json({ error: "지금은 답할 수 없어요. 잠시 뒤 다시 물어봐 주세요." }, { status: 503 });
+  }
+  if (!allowed) return NextResponse.json({ error: "오늘 물어볼 수 있는 횟수를 다 썼어요. 내일 다시 물어봐 주세요. 급하면 카카오톡 상담으로 물어봐 주세요." }, { status: 429 });
+
+  // 자료 — 공통(그 달 반 편성 · 일정표)은 못 읽으면 답하지 않는다(빈 자료로 "일정이 없다" 고 답하지 않게). 내 반은 못 읽으면 빼고 답한다
+  let terms;
+  try {
+    terms = await loadChatTerms(admin, today);
+  } catch (e) {
+    console.error(`[chat] ${e instanceof Error ? e.message : e}`);
+    return NextResponse.json({ error: "지금은 수업 정보를 읽지 못했어요. 잠시 뒤 다시 물어봐 주세요." }, { status: 503 });
+  }
+  let mine: ChatMyClass | null = null;
+  if (user) {
+    try {
+      mine = await loadMyClass();
+    } catch (e) {
+      console.error(`[chat] 내 반을 읽지 못했어요: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+
+  const inquiry = CONTACT_OPTIONS.find((o) => o.key === "email")?.href ?? "/contact";
+  const client = new Anthropic({ apiKey, timeout: 60_000 });
+  const stream = client.messages.stream({
+    model: CHAT_MODEL,
+    max_tokens: 2000,
+    output_config: { effort: "low" },
+    system: [
+      {
+        type: "text",
+        text: chatSystem({
+          academy: `${site.academy.name} ${site.name}`,
+          teachers: site.instructors.map((i) => `${i.name} ${i.part}`).join(" · "),
+          ybmUrl: site.academy.ybmUrl,
+          kakaoUrl: site.academy.kakaoChatUrl,
+          inquiryUrl: inquiry,
+          homeworkDue: `오후 ${Number(HOMEWORK_DUE_TIME.slice(0, 2)) - 12}시`,
+          terms,
+        }),
+        cache_control: { type: "ephemeral" },
+      },
+      { type: "text", text: chatVolatile({ today, signedIn: !!user, mine }) },
+    ],
+    messages: turns,
+  });
+
+  const encoder = new TextEncoder();
+  const out = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      try {
+        for await (const event of stream) {
+          if (event.type === "content_block_delta" && event.delta.type === "text_delta") controller.enqueue(encoder.encode(event.delta.text));
+        }
+        const final = await stream.finalMessage();
+        if (final.stop_reason === "refusal") controller.enqueue(encoder.encode(CHAT_REFUSAL_TEXT));
+      } catch (e) {
+        if (e instanceof Anthropic.APIError) console.error(`[chat] Claude API ${e.status}: ${e.message}`);
+        else console.error(`[chat] 답을 만들지 못했어요: ${e instanceof Error ? e.message : e}`);
+        controller.enqueue(encoder.encode(CHAT_STREAM_ERROR_TEXT));
+      } finally {
+        controller.close();
+      }
+    },
+    cancel() {
+      stream.abort();
+    },
+  });
+  return new Response(out, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
+}

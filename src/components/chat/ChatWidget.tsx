@@ -1,0 +1,198 @@
+"use client";
+
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
+import { Icon } from "@/components/ui/Icon";
+import { CHAT_MAX_INPUT, plainAnswer, type ChatTurn } from "@/lib/chat-bot";
+import { cn } from "@/lib/utils";
+
+type Line = ChatTurn & { notice?: boolean };
+
+const SUGGEST_VISITOR = ["이번 달 개강일과 종강일이 언제예요?", "다음 달 시간표 알려 주세요", "이번 달 특강 일정이 궁금해요"];
+const SUGGEST_MEMBER = ["내 다음 수업은 언제예요?", "이번 달 내 수업이 몇 번 남았어요?", "다음 달 시간표 알려 주세요"];
+
+/**
+ * **수업 도우미 챗봇** 창 (2026-12-09 Alan — "홈페이지에 간단한 챗봇 … 해당월 반편성과 일정표에 기반해서", 방문자도 함께).
+ * 오른쪽 아래 둥근 단추 → 휴대폰은 화면 전체(`follow-screen`), PC 는 오른쪽 아래 창. 관리자 화면 · 숙제제출 화면(제출 막대 자리)에는 없다.
+ * 답은 `/api/chat` 이 글자로 흘려 보낸다 — **글자 그대로 그린다**(HTML 없음). 대화는 이 화면에만 있고 저장하지 않는다.
+ */
+export function ChatWidget({ signedIn }: { signedIn: boolean }) {
+  const pathname = usePathname();
+  const [open, setOpen] = useState(false);
+  const [lines, setLines] = useState<Line[]>([]);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  const close = useEffectEvent(() => setOpen(false));
+  // 열려 있을 때만 — Esc 로 닫고 입력 칸에 커서를 둔다
+  useEffect(() => {
+    if (!open) return;
+    inputRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+  // 새 글이 오면 맨 아래로
+  useEffect(() => {
+    listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
+  }, [lines]);
+  // 화면을 떠나면 받던 답을 끊는다
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  // 관리자 화면에는 없다. 숙제제출 화면은 같은 자리에 제출 막대(bar-above-nav)가 붙어 단추가 그것을 가린다
+  if (pathname.startsWith("/admin") || pathname.startsWith("/my/homework")) return null;
+
+  async function ask(question: string) {
+    const q = question.trim();
+    if (!q || busy || q.length > CHAT_MAX_INPUT) return;
+    const history = lines.filter((l) => !l.notice).map(({ role, content }) => ({ role, content }));
+    setLines((ls) => [...ls, { role: "user", content: q }, { role: "assistant", content: "" }]);
+    setInput("");
+    setBusy(true);
+    const abort = new AbortController();
+    abortRef.current = abort;
+    const write = (text: string, notice = false) =>
+      setLines((ls) => [...ls.slice(0, -1), { role: "assistant", content: text, ...(notice ? { notice: true } : {}) }]);
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ messages: [...history, { role: "user", content: q }] }),
+        signal: abort.signal,
+      });
+      if (!res.ok || !res.body) {
+        const data = (await res.json().catch(() => null)) as { error?: string } | null;
+        write(data?.error ?? "지금은 답할 수 없어요. 잠시 뒤 다시 물어봐 주세요.", true);
+        return;
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let text = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        text += decoder.decode(value, { stream: true });
+        write(text);
+      }
+      if (!text.trim()) write("답을 받지 못했어요. 다시 물어봐 주세요.", true);
+    } catch {
+      if (!abort.signal.aborted) write("연결이 끊겼어요. 다시 물어봐 주세요.", true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const suggestions = signedIn ? SUGGEST_MEMBER : SUGGEST_VISITOR;
+
+  return (
+    <>
+      {!open && (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label="수업 도우미 열기"
+          className="fixed right-4 bottom-[calc(4.75rem+var(--safe-bottom)-var(--vv-shift,0px))] z-40 flex items-center gap-1.5 rounded-full bg-brand-500 py-2.5 pr-4 pl-3 text-sm font-black text-white shadow-pink transition hover:bg-brand-600 md:right-6 md:bottom-6"
+        >
+          <Icon name="contact" size={22} className="brightness-0 invert" />
+          수업 도우미
+        </button>
+      )}
+
+      {open && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="수업 도우미"
+          className="follow-screen fixed inset-0 z-[60] flex flex-col bg-paper md:inset-auto md:right-6 md:bottom-6 md:h-[34rem] md:max-h-[calc(100dvh-3rem)] md:w-[24rem] md:overflow-hidden md:rounded-2xl md:border md:border-line md:shadow-soft"
+        >
+          <div className="flex items-center gap-3 border-b border-line px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3">
+            <Icon name="contact" size={28} />
+            <div className="min-w-0 flex-1">
+              <p className="font-black text-ink">수업 도우미</p>
+              <p className="text-xs text-slate">이번 달 · 다음 달 반 편성과 일정표로 답해요</p>
+            </div>
+            <button type="button" onClick={() => setOpen(false)} aria-label="수업 도우미 닫기" className="rounded-full p-2 text-slate transition hover:bg-brand-50 hover:text-ink">
+              <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true">
+                <path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              </svg>
+            </button>
+          </div>
+
+          <div ref={listRef} className="flex-1 space-y-3 overflow-y-auto px-4 py-4" aria-live="polite">
+            <p className="max-w-[85%] rounded-2xl rounded-tl-md bg-brand-50 px-3.5 py-2.5 text-sm leading-relaxed text-ink">
+              안녕하세요! 역전토익 수업 도우미예요. 개강일 · 수업일 · 시간표 · 특강 일정을 물어보세요.
+              {signedIn ? " 로그인하셔서 내 반 기준으로도 답해 드려요." : " 로그인하면 내 반 기준으로도 답해 드려요."}
+            </p>
+            {lines.length === 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {suggestions.map((s) => (
+                  <button key={s} type="button" onClick={() => ask(s)} className="rounded-full border border-brand-200 bg-paper px-3 py-1.5 text-xs font-bold text-brand-700 transition hover:bg-brand-50">
+                    {s}
+                  </button>
+                ))}
+              </div>
+            )}
+            {lines.map((l, i) =>
+              l.role === "user" ? (
+                <p key={i} className="ml-auto max-w-[85%] rounded-2xl rounded-tr-md bg-brand-500 px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-white">
+                  {l.content}
+                </p>
+              ) : (
+                <p
+                  key={i}
+                  className={cn(
+                    "max-w-[85%] rounded-2xl rounded-tl-md px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap",
+                    l.notice ? "bg-amber-50 font-semibold text-amber-800" : "bg-surface text-ink",
+                  )}
+                >
+                  {l.content ? plainAnswer(l.content) : <span className="text-slate">답을 만들고 있어요…</span>}
+                </p>
+              ),
+            )}
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void ask(input);
+            }}
+            className="border-t border-line px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+          >
+            <div className="flex items-end gap-2">
+              <label htmlFor="chat-input" className="sr-only">
+                질문
+              </label>
+              <textarea
+                id="chat-input"
+                ref={inputRef}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    void ask(input);
+                  }
+                }}
+                rows={1}
+                maxLength={CHAT_MAX_INPUT}
+                placeholder="수업 일정을 물어보세요"
+                className="input max-h-28 min-h-[2.75rem] min-w-0 flex-1 resize-none !py-2.5 text-base"
+              />
+              <button type="submit" disabled={busy || !input.trim()} aria-label="보내기" className="btn-primary shrink-0 !px-3.5 !py-2.5 disabled:opacity-50">
+                <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true">
+                  <path d="M2.5 8h10M8.5 3.5 13 8l-4.5 4.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
+            </div>
+            <p className="mt-1.5 text-[11px] leading-snug text-slate">
+              AI 답이라 틀릴 수 있어요. 질문은 답을 만들려고 Anthropic(미국)의 AI 로 보내지고 이 사이트에 저장하지 않아요. 이름 · 전화번호는 적지 마세요.
+            </p>
+          </form>
+        </div>
+      )}
+    </>
+  );
+}
