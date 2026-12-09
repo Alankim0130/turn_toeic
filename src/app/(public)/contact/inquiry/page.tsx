@@ -64,7 +64,7 @@ export default async function ContactInquiryPage() {
                 </li>
                 <li>
                   <p className="font-bold text-ink">불라방 교재는 어떻게 받나요</p>
-                  불라방 수강생은 교재신청 메뉴에서 배송지를 남기면 보내드립니다.
+                  불라방 수강생은 불라방교재주문 메뉴에서 주문해요. 택배로 받거나 학원에서 직접 받을 수 있어요.
                 </li>
               </ul>
             </article>

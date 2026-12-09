@@ -160,7 +160,7 @@ export default async function LivePage() {
       <div className="flex flex-wrap gap-3 text-sm">
         <Link href="/my/textbook" className="btn-secondary">
           <Icon name="textbook" size={20} />
-          불라방 교재신청
+          불라방교재주문
         </Link>
         <Link href="/my/replay" className="btn-secondary">
           <Icon name="replay" size={20} />
