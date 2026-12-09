@@ -85,7 +85,8 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const inquiry = CONTACT_OPTIONS.find((o) => o.key === "email")?.href ?? "/contact";
+  // 문의하기는 이 사이트 주소까지 붙여 준다 — 화면이 누를 수 있는 링크로 그린다 (`chatLinkParts`)
+  const inquiry = new URL(CONTACT_OPTIONS.find((o) => o.key === "email")?.href ?? "/contact", `${site.url}/`).href;
   const client = new Anthropic({ apiKey, timeout: 60_000 });
   const stream = client.messages.stream({
     model: CHAT_MODEL,

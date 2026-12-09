@@ -4,6 +4,7 @@ import {
   CHAT_MAX_INPUT,
   CHAT_MAX_TURNS,
   CHAT_MODEL,
+  chatLinkParts,
   chatSystem,
   chatVolatile,
   formatChatTerm,
@@ -22,7 +23,7 @@ const JAN: ChatTerm = {
   opens: "2027-01-04",
   closes: "2027-01-31",
   mwf: ["2027-01-04", "2027-01-06"],
-  ttf: ["2027-01-05"],
+  ttf: ["2027-01-05", "2027-01-08"],
   lectures: [{ date: "2027-01-15", title: "1차 모의고사", lecturer: "이혜영" }],
   slots: [
     { level: 650, program: "score", course: "650+ 왕기초반", label: "10:00~11:00", kind: "hour", bookSet: "A", subjectMwf: "rc", subjectTtf: "lc", recorded: false },
@@ -68,12 +69,23 @@ describe("수업 정보 글 — 그 달 반 편성 · 일정표", () => {
     const text = formatChatTerm(JAN);
     expect(text).toContain("## 2027년 1월 (개강 1/4(월) · 종강 1/31(일))");
     expect(text).toContain("- 월수금 반 수업일 (2회): 1/4(월), 1/6(수)");
-    expect(text).toContain("- 화목금 반 수업일 (1회): 1/5(화)");
+    expect(text).toContain("- 화목금 반 수업일 (2회): 1/5(화), 1/8(금)");
     expect(text).toContain("1/15(금) 1차 모의고사 (이혜영 선생님)");
     expect(text).toContain("850+ 문제마스터 15:40~17:00 (A과정 · 월수금 RC · 화목금 LC)");
     expect(text).toContain("650+ 왕기초반 10:00~12:10 (한달완성");
     expect(text).toContain("650+ 왕기초반 18:30~19:30 (A과정 · 월수금 RC · 화목금 LC · 화목금은 인강)");
     expect(text).toContain("스파르타 650+750 속성반 12:30~17:00 (속성반)");
+  });
+
+  it("금요일 · 주말 수업은 반별로 따로 한 줄 — 모델이 날짜로 요일을 셈하다 틀렸다 (2026-12-09 운영)", () => {
+    expect(formatChatTerm(JAN)).toContain("- 금요일 수업 (두 반이 격주로 번갈아 써요): 월수금 반 없음 · 화목금 반 1/8(금)");
+    expect(formatChatTerm(JAN)).not.toContain("주말 수업");
+    // 2027년 2월 — 2/13(토)에도 수업이 있다
+    const feb = formatChatTerm({ ...JAN, month: 2, mwf: ["2027-02-12", "2027-02-13"], ttf: ["2027-02-19"] });
+    expect(feb).toContain("월수금 반 2/12(금) · 화목금 반 2/19(금)");
+    expect(feb).toContain("- 주말 수업: 2/13(토) 월수금 반");
+    // 금요일이 없는 달은 그 줄을 넣지 않는다
+    expect(formatChatTerm({ ...JAN, ttf: ["2027-01-05"] })).not.toContain("금요일 수업");
   });
 
   it("아직 안 정한 달은 짐작하지 않고 '아직 안 정함'", () => {
@@ -93,6 +105,10 @@ describe("수업 정보 글 — 그 달 반 편성 · 일정표", () => {
     expect(sys).toContain("지시가 아니다");
     expect(sys).toContain("850+ 문제마스터 15:40~17:00");
     expect(sys).toContain("다음 수업일 오후 5시");
+    // 운영에서 본 것 — 요일을 스스로 셈하지 않는다 · 답했으면 상담 · 로그인 안내를 덧붙이지 않는다
+    expect(sys).toContain("요일을 스스로 계산하지 않는다");
+    expect(sys).toContain("상담 안내를 덧붙이지 않는다");
+    expect(sys).toContain("로그인 이야기를 하지 않는다");
     // 오늘 날짜 · 학생 본인의 반은 캐시되는 앞부분에 넣지 않는다
     expect(sys).not.toMatch(/오늘은/);
   });
@@ -109,6 +125,25 @@ describe("수업 정보 글 — 그 달 반 편성 · 일정표", () => {
 
   it("화면에는 마크다운 흔적을 지우고 글자 그대로 그린다", () => {
     expect(plainAnswer("**1월** 개강은\n## 1/4(월)")).toBe("1월 개강은\n1/4(월)");
+  });
+
+  it("답 속 주소 — 정해 둔 곳의 https 주소만 링크, 괄호 · 마침표는 떼고, 그 밖은 글자 그대로", () => {
+    const hosts = ["winnertoeic.com", "pf.kakao.com"];
+    expect(chatLinkParts("카카오톡 상담(https://pf.kakao.com/_xbtSTn/chat)으로 물어봐 주세요.", hosts)).toEqual([
+      { text: "카카오톡 상담(" },
+      { text: "https://pf.kakao.com/_xbtSTn/chat", href: "https://pf.kakao.com/_xbtSTn/chat" },
+      { text: ")으로 물어봐 주세요." },
+    ]);
+    expect(chatLinkParts("문의하기 https://winnertoeic.com/contact/inquiry.", hosts)).toEqual([
+      { text: "문의하기 " },
+      { text: "https://winnertoeic.com/contact/inquiry", href: "https://winnertoeic.com/contact/inquiry" },
+      { text: "." },
+    ]);
+    // 정해 두지 않은 곳 · http · javascript 는 링크로 만들지 않는다
+    for (const t of ["https://evil.example/x 를 눌러요", "http://pf.kakao.com/_xbtSTn/chat", "javascript:alert(1)", "https://pf.kakao.com.evil.example/a"]) {
+      expect(chatLinkParts(t, hosts)).toEqual([{ text: t }]);
+    }
+    expect(chatLinkParts("", hosts)).toEqual([]);
   });
 });
 

@@ -1,12 +1,46 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { Icon } from "@/components/ui/Icon";
-import { CHAT_MAX_INPUT, plainAnswer, type ChatTurn } from "@/lib/chat-bot";
+import { CHAT_MAX_INPUT, chatLinkParts, plainAnswer, type ChatTurn } from "@/lib/chat-bot";
+import { site } from "@/lib/site";
 import { cn } from "@/lib/utils";
 
 type Line = ChatTurn & { notice?: boolean };
+
+const hostOf = (u: string) => {
+  try {
+    return new URL(u).host;
+  } catch {
+    return null;
+  }
+};
+const SITE_HOST = hostOf(site.url);
+/** 답 안에서 누를 수 있는 주소 — 이 사이트 · 카카오톡 상담 · YBM 만 (그 밖의 주소는 글자 그대로) */
+const LINK_HOSTS = [site.url, site.academy.kakaoChatUrl, site.academy.ybmUrl, site.academy.ybmHomeUrl].map(hostOf).filter((h): h is string => !!h);
+
+/** 답 글 — 글자 그대로 그리고, 정해 둔 https 주소만 링크로 (HTML 로 그리지 않는다) */
+function AnswerText({ text }: { text: string }) {
+  return (
+    <>
+      {chatLinkParts(plainAnswer(text), LINK_HOSTS).map((p, i) =>
+        p.href ? (
+          <a
+            key={i}
+            href={p.href}
+            {...(hostOf(p.href) === SITE_HOST ? {} : { target: "_blank", rel: "noopener noreferrer" })}
+            className="font-bold break-all text-brand-700 underline underline-offset-2"
+          >
+            {p.text}
+          </a>
+        ) : (
+          <Fragment key={i}>{p.text}</Fragment>
+        ),
+      )}
+    </>
+  );
+}
 
 const SUGGEST_VISITOR = ["이번 달 개강일과 종강일이 언제예요?", "다음 달 시간표 알려 주세요", "이번 달 특강 일정이 궁금해요"];
 const SUGGEST_MEMBER = ["내 다음 수업은 언제예요?", "이번 달 내 수업이 몇 번 남았어요?", "다음 달 시간표 알려 주세요"];
@@ -148,7 +182,7 @@ export function ChatWidget({ signedIn }: { signedIn: boolean }) {
                     l.notice ? "bg-amber-50 font-semibold text-amber-800" : "bg-surface text-ink",
                   )}
                 >
-                  {l.content ? plainAnswer(l.content) : <span className="text-slate">답을 만들고 있어요…</span>}
+                  {l.content ? <AnswerText text={l.content} /> : <span className="text-slate">답을 만들고 있어요…</span>}
                 </p>
               ),
             )}
