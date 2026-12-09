@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
   CHAT_MAX_INPUT,
+  CHAT_PAGE,
   CHAT_MAX_TURNS,
   CHAT_MODEL,
   chatLinkParts,
@@ -17,6 +18,7 @@ import {
 } from "./chat-bot";
 import { CHAT_GUIDE } from "./chat-guide";
 import { PICKUP_PLACE } from "./textbook";
+import { safeNextPath } from "./safe-next";
 
 /** 수업 도우미 챗봇 (2026-12-09 Alan — "해당월 반편성과 일정표에 기반해서" · Claude Haiku 5.5 · 방문자도 함께) */
 
@@ -230,7 +232,7 @@ describe("DB · 화면 · 문서", () => {
   it("창 — 관리자 화면 · 숙제제출 화면에는 없고, 휴대폰 전체 화면은 follow-screen · 답은 HTML 로 그리지 않는다", () => {
     const w = read("src/components/chat/ChatWidget.tsx");
     expect(w).toMatch(/pathname\.startsWith\("\/admin"\) \|\| pathname\.startsWith\("\/my\/homework"\)/);
-    expect(w).toMatch(/className="follow-screen fixed inset-0/);
+    expect(w).toMatch(/"follow-screen fixed inset-0 z-\[60\]/);
     expect(w).not.toContain("dangerouslySetInnerHTML");
     expect(w).toContain("Anthropic(미국)");
     // 아이폰 — 열자마자 키보드를 올리지 않고(마우스로 쓰는 PC 만 커서), 휴대폰 창은 보이는 화면(visualViewport)에 맞춘다 (2026-12-09 Alan 캡처)
@@ -246,6 +248,23 @@ describe("DB · 화면 · 문서", () => {
     expect(cs).toContain("<MonthCalendar");
     expect(cs).not.toContain("dangerouslySetInnerHTML");
     expect(read("src/app/layout.tsx")).toContain("<ChatWidget signedIn={!!user} />");
+  });
+
+  it("바로가기 주소 /chat — 처음부터 열린 화면 전체 창, 닫기 대신 홈 · 로그인(돌아오면 /chat), 사이트맵 (2026-12-10 카카오 채널)", () => {
+    expect(CHAT_PAGE).toBe("/chat");
+    const w = read("src/components/chat/ChatWidget.tsx");
+    expect(w).toContain("const pageMode = pathname === CHAT_PAGE;");
+    expect(w).toContain("const shown = open || pageMode;");
+    expect(w).toContain("{shown && (");
+    expect(w).toContain("{!shown && (");
+    expect(w).not.toMatch(/\[open\]\)/);
+    expect(w).toContain('"follow-screen fixed inset-0 z-[60] flex flex-col bg-paper md:px-[max(1.5rem,calc((100vw-42rem)/2))]"');
+    expect(w).toContain("href={`/login?next=${encodeURIComponent(CHAT_PAGE)}`}");
+    // 로그인 뒤 돌아오는 주소로 받아 준다
+    expect(safeNextPath(decodeURIComponent(encodeURIComponent(CHAT_PAGE)))).toBe("/chat");
+    const page = read("src/app/(public)/chat/page.tsx");
+    expect(page).toContain('alternates: { canonical: "/chat" }');
+    expect(read("src/app/sitemap.ts")).toContain("${site.url}/chat`");
   });
 
   it("개인정보처리방침 · 인수인계 · .env.example 에 Anthropic 이 있다", () => {

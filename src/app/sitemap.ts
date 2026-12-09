@@ -13,6 +13,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { url: `${site.url}/study`, lastModified: now, changeFrequency: "monthly", priority: 0.7 },
     { url: `${site.url}/contact`, lastModified: now, changeFrequency: "monthly", priority: 0.6 },
     { url: `${site.url}/contact/inquiry`, lastModified: now, changeFrequency: "monthly", priority: 0.5 },
+    // AI 수업 도우미 바로가기 (2026-12-10 — 카카오 채널 바로가기)
+    { url: `${site.url}/chat`, lastModified: now, changeFrequency: "monthly", priority: 0.5 },
     { url: `${site.url}/privacy`, lastModified: now, changeFrequency: "yearly", priority: 0.3 },
     { url: `${site.url}/signup`, lastModified: now, changeFrequency: "yearly", priority: 0.4 },
     { url: `${site.url}/login`, lastModified: now, changeFrequency: "yearly", priority: 0.3 },

@@ -11,6 +11,12 @@ import type { SlotKind } from "./timetable-month";
 export const CHAT_MODEL = "claude-haiku-5-5";
 /** 한 번에 적는 질문 글자 */
 export const CHAT_MAX_INPUT = 500;
+
+/**
+ * 챗봇만 바로 여는 주소 (2026-12-10 Alan — "챗봇링크만 따로 뺄 수도 있을까? 카카오채널에서 바로가기 작업하고 싶어").
+ * 이 주소에서는 수업 도우미 창이 처음부터 화면 전체로 열려 있고 닫기 대신 `홈` · `로그인` 이 있다 (`ChatWidget`). 사이트맵에 있다
+ */
+export const CHAT_PAGE = "/chat";
 /** 기억하는 앞 대화 (질문과 답을 한 줄씩) */
 export const CHAT_MAX_TURNS = 10;
 /** 다시 보내는 앞 답 하나의 글자 — 넘으면 자른다 */

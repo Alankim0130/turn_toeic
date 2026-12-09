@@ -1,9 +1,10 @@
 "use client";
 
 import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Icon } from "@/components/ui/Icon";
-import { CHAT_MAX_INPUT, chatLinkParts, plainAnswer, splitScheduleToken, type ChatTurn } from "@/lib/chat-bot";
+import { CHAT_MAX_INPUT, CHAT_PAGE, chatLinkParts, plainAnswer, splitScheduleToken, type ChatTurn } from "@/lib/chat-bot";
 import { ChatSchedule } from "./ChatSchedule";
 import { site } from "@/lib/site";
 import { cn } from "@/lib/utils";
@@ -77,10 +78,16 @@ const SUGGEST_MEMBER = ["내 다음 수업은 언제예요?", "이번 달 내 �
  * **수업 도우미 챗봇** 창 (2026-12-09 Alan — "홈페이지에 간단한 챗봇 … 해당월 반편성과 일정표에 기반해서", 방문자도 함께).
  * 오른쪽 아래 둥근 단추 → 휴대폰은 화면 전체(`follow-screen`), PC 는 오른쪽 아래 창. 관리자 화면 · 숙제제출 화면(제출 막대 자리)에는 없다.
  * 답은 `/api/chat` 이 글자로 흘려 보낸다 — **글자 그대로 그린다**(HTML 없음). 대화는 이 화면에만 있고 저장하지 않는다.
+ *
+ * **바로가기 주소 `/chat`**(`CHAT_PAGE`, 2026-12-10 Alan "카카오채널에서 바로가기") — 그 주소에서는 처음부터 열려 있고(서버가 그린 첫 화면부터) PC 도 화면 전체에
+ * 가운데 한 줄로 선다. 닫기 단추 대신 `홈`(누르면 사이트로 — 대화는 그대로 남아 오른쪽 아래 단추로 다시 연다)과, 로그인 전이면 `로그인`(돌아오면 다시 이 주소).
  */
 export function ChatWidget({ signedIn }: { signedIn: boolean }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  // 바로가기 주소(`/chat`)에서는 늘 열려 있다 — 상태가 아니라 주소로 정해서, 사이트 안에서 오가도 맞는다
+  const pageMode = pathname === CHAT_PAGE;
+  const shown = open || pageMode;
   const [lines, setLines] = useState<Line[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -96,19 +103,19 @@ export function ChatWidget({ signedIn }: { signedIn: boolean }) {
   // 열려 있을 때만 — Esc 로 닫고, 마우스로 쓰는 PC 에서만 입력 칸에 커서를 둔다.
   // 휴대폰은 열자마자 키보드가 올라오면 아이폰이 화면을 밀어 올려 창 머리 · 첫 말 · 질문 예시가 가려졌다 (2026-12-09 Alan 아이폰 캡처) — 누를 때 올라오게 둔다
   useEffect(() => {
-    if (!open) return;
+    if (!shown) return;
     if (window.matchMedia?.("(hover: hover) and (pointer: fine)").matches) inputRef.current?.focus();
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [shown]);
   // 휴대폰(화면 전체 창)은 **지금 보이는 화면(키보드 위)** 에 창을 맞춘다 — 아이폰은 키보드가 올라와도 고정 요소의 칸을 줄이지 않고
   // 보이는 화면만 밀어 올려서, 창 아래쪽 입력 칸을 보이려고 머리줄이 위로 사라지고 창 밑으로 뒤 페이지가 비쳤다.
   // 보이는 화면의 위치 · 높이(visualViewport)를 그대로 창에 쓴다. 이때는 `follow-screen` 옮김을 끈다(두 번 옮기지 않게). PC 창(md)은 손대지 않는다
   useEffect(() => {
     const el = panelRef.current;
     const vv = window.visualViewport;
-    if (!open || !el || !vv) return;
+    if (!shown || !el || !vv) return;
     const wide = window.matchMedia?.("(min-width: 768px)");
     const fit = () => {
       if (wide?.matches) {
@@ -137,7 +144,7 @@ export function ChatWidget({ signedIn }: { signedIn: boolean }) {
       vv.removeEventListener("scroll", fit);
       wide?.removeEventListener?.("change", fit);
     };
-  }, [open]);
+  }, [shown]);
   // 새 글이 오면 맨 아래로
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
@@ -203,7 +210,7 @@ export function ChatWidget({ signedIn }: { signedIn: boolean }) {
 
   return (
     <>
-      {!open && (
+      {!shown && (
         <button
           type="button"
           onClick={() => setOpen(true)}
@@ -218,13 +225,18 @@ export function ChatWidget({ signedIn }: { signedIn: boolean }) {
         </button>
       )}
 
-      {open && (
+      {shown && (
         <div
           ref={panelRef}
           role="dialog"
           aria-modal="true"
           aria-label="수업 도우미"
-          className="follow-screen fixed inset-0 z-[60] flex flex-col bg-paper md:inset-auto md:right-6 md:bottom-6 md:h-[34rem] md:max-h-[calc(100dvh-3rem)] md:w-[24rem] md:overflow-hidden md:rounded-2xl md:border md:border-line md:shadow-soft"
+          className={
+            pageMode
+              ? // 바로가기 주소 — PC 도 화면 전체, 가운데 42rem 한 줄
+                "follow-screen fixed inset-0 z-[60] flex flex-col bg-paper md:px-[max(1.5rem,calc((100vw-42rem)/2))]"
+              : "follow-screen fixed inset-0 z-[60] flex flex-col bg-paper md:inset-auto md:right-6 md:bottom-6 md:h-[34rem] md:max-h-[calc(100dvh-3rem)] md:w-[24rem] md:overflow-hidden md:rounded-2xl md:border md:border-line md:shadow-soft"
+          }
         >
           <div className="flex items-center gap-3 border-b border-line px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3">
             <Icon name="chatbot" size={32} />
@@ -232,11 +244,24 @@ export function ChatWidget({ signedIn }: { signedIn: boolean }) {
               <p className="font-black text-ink">AI 수업 도우미</p>
               <p className="text-xs text-slate">이번 달 · 다음 달 반 편성과 학원 안내로 답해요</p>
             </div>
-            <button type="button" onClick={() => setOpen(false)} aria-label="수업 도우미 닫기" className="rounded-full p-2 text-slate transition hover:bg-brand-50 hover:text-ink">
-              <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true">
-                <path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-              </svg>
-            </button>
+            {pageMode ? (
+              <div className="flex shrink-0 items-center gap-1.5">
+                {!signedIn && (
+                  <Link href={`/login?next=${encodeURIComponent(CHAT_PAGE)}`} className="rounded-full border border-brand-200 px-3 py-1.5 text-xs font-black text-brand-700 transition hover:bg-brand-50">
+                    로그인
+                  </Link>
+                )}
+                <Link href="/" className="rounded-full bg-surface px-3 py-1.5 text-xs font-black text-ink-soft transition hover:bg-brand-50 hover:text-ink">
+                  홈
+                </Link>
+              </div>
+            ) : (
+              <button type="button" onClick={() => setOpen(false)} aria-label="수업 도우미 닫기" className="rounded-full p-2 text-slate transition hover:bg-brand-50 hover:text-ink">
+                <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true">
+                  <path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                </svg>
+              </button>
+            )}
           </div>
 
           <div ref={listRef} className="flex-1 space-y-3 overflow-y-auto px-4 py-4" aria-live="polite">
