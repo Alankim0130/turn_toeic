@@ -138,3 +138,21 @@ describe("isTypingTarget — 자판을 띄우는 칸에 포커스가 있나", ()
     expect(isTypingTarget(null)).toBe(false);
   });
 });
+
+describe("맨 위에서 당길 때 (2026-12-10 Alan 아이폰 — 새로고침하려고 내리니 하단 메뉴가 같이 위로)", () => {
+  it("offsetTop 이 음수(고무줄 튕김)여도 하단 메뉴를 올리지 않는다", () => {
+    expect(bottomNavLift(667, 667, -75)).toBe(0);
+    expect(bottomNavLift(667, 667, -140)).toBe(0);
+    expect(bottomNavLift(667, 667, -0.5)).toBe(0);
+  });
+
+  it("도구막대가 접혀 생긴 틈은 당기는 중에도 그만큼만", () => {
+    expect(bottomNavLift(844, 756, -30)).toBe(88);
+  });
+
+  it("viewportShift — 당기는 동안 바닥 막대 · 머리줄 모두 제자리", () => {
+    const m = { innerHeight: 667, layoutHeight: 667, viewportHeight: 667, offsetTop: -75, scale: 1, boxHeight: 667, typing: false };
+    expect(viewportShift(m)).toEqual({ pin: 0, ghost: 0 });
+  });
+});
+

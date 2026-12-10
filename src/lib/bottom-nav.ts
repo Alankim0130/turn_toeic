@@ -45,7 +45,10 @@ export const GHOST_MIN = 120;
  */
 export function bottomNavLift(layoutHeight: number, viewportHeight: number, offsetTop: number, typing = false): number {
   if (typing) return 0;
-  const gap = Math.round(layoutHeight - viewportHeight - offsetTop);
+  // 맨 위에서 아래로 당기면(새로고침 · 고무줄처럼 튕기는 동안) iOS 가 offsetTop 을 **음수**로 준다. 그만큼을 "보이는 바닥이 위로 올라갔다" 로 읽어
+  // 하단 메뉴 · 수업 도우미 단추를 당긴 만큼 위로 띄웠다 (2026-12-10 Alan 아이폰 캡처 — "새로고침을 하려고 화면을 내리니깐 하단네비이게션바가 같이 위로 올라가").
+  // 튕기는 동안 고정 요소는 화면 바닥에 그대로 있으므로 음수는 0 으로 본다
+  const gap = Math.round(layoutHeight - viewportHeight - Math.max(0, offsetTop));
   if (!Number.isFinite(gap) || gap <= 0) return 0;
   // 키보드만큼 올리면 바가 자판 위에 올라타 입력칸을 가린다 — 그건 지금처럼 자판 뒤에 둔다
   return gap > MAX_LIFT ? 0 : gap;
