@@ -9,6 +9,7 @@ const md = (d: string) => formatDate(d, { month: "numeric", day: "numeric" });
 /**
  * 내 출석률 카드 (2026-09-22 Alan — "본인의 신청등급에 따라 출석률을 몇 퍼센트 채우고 있는지 마이페이지에서 확인하면 동기부여").
  * 숫자는 DB `public.my_attendance_summary()` — 지금 기수(개강일~종강일)의 내 현장 반만 센다. 다음 달 기수가 시작되면 새로 센다.
+ * 끝났거나 이미 찍은 수업을 센다 — 수업 중에 찍어도 바로 출석으로 들어간다 · 지각도 출석이다 (2026-12-11 Alan).
  * 현장 수업이 없는 학생(불라방 · 인강만 · 기수 밖)은 줄이 없어 카드를 그리지 않는다.
  */
 export function AttendanceRate({ rows, link = true }: { rows: Row[]; link?: boolean }) {
@@ -45,7 +46,8 @@ export function AttendanceRate({ rows, link = true }: { rows: Row[]; link?: bool
                   <span className="ml-0.5 text-2xl">%</span>
                 </p>
               )}
-              <p className="pb-1.5 text-sm text-slate">{r.past > 0 ? `끝난 수업 ${r.past}회 중 ${r.present}회 출석` : "아직 끝난 수업이 없어요"}</p>
+              {/* 지금까지 = 끝났거나 이미 찍은 수업 (2026-12-11 — 수업 중에 찍은 것도 바로 센다, DB my_attendance_summary) */}
+              <p className="pb-1.5 text-sm text-slate">{r.past > 0 ? `지금까지 수업 ${r.past}회 중 ${r.present}회 출석` : "아직 끝난 수업이 없어요"}</p>
             </div>
 
             <div className="mt-4">
@@ -68,11 +70,12 @@ export function AttendanceRate({ rows, link = true }: { rows: Row[]; link?: bool
             </div>
 
             <p className="mt-3 flex flex-wrap gap-1.5 text-xs font-bold">
-              {r.late > 0 && <span className="rounded-full bg-sky-100 px-2 py-0.5 text-sky-800">지각 {r.late}</span>}
+              {/* 지각도 출석이다 — 출석 수 안에서 몇 번이 지각인지 (2026-12-11 Alan "지각도 출석이라는 표시를 하게 해줘") */}
+              {r.late > 0 && <span className="rounded-full bg-sky-100 px-2 py-0.5 text-sky-800">출석 중 지각 {r.late}</span>}
               {absentCount(r) > 0 && <span className="rounded-full bg-red-100 px-2 py-0.5 text-red-700">결석 {absentCount(r)}</span>}
             </p>
             <p className="mt-2 text-sm font-bold text-ink">{cheer}</p>
-            <p className="mt-1 text-xs text-slate">강의실 QR 을 한 번 찍으면 출석이에요. 수업이 시작된 뒤에 찍으면 지각으로 적혀요. 선생님이 출석 인정한 날도 들어가요.</p>
+            <p className="mt-1 text-xs text-slate">강의실 QR 을 한 번 찍으면 출석이에요. 수업이 시작된 뒤에 찍어도 출석으로 세고 지각 표시만 붙어요. 선생님이 출석 인정한 날도 들어가요.</p>
             {/* 출석 달력 · 지난 기록은 따로 둔 화면에 있다 (2026-10-01 Alan — "확인 할 수 있는 공간이 따로") */}
             {link && (
               <Link href="/my/attendance/record" className="mt-3 inline-block text-sm font-bold text-brand-600 hover:underline">

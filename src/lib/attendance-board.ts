@@ -7,11 +7,14 @@
  * 수업일 한 칸(학생 · 반 · 날짜)의 상태를 **한 가지 표시**로 정하고, 그 표시를 강사 격자와 학생 달력이 함께 쓴다.
  * 세는 규칙은 DB 의 `attendance_term_board` · `my_attendance_days` · `my_attendance_summary` 와 같다 — 바꾸면 SQL 과 이 파일을 같이 고친다:
  *  - "끝난 수업" = 수업이 끝난 회차 (DB 가 `done` 으로 내려 준다. 2026-10-10 전에는 끝나고 30분 = 퇴실 마감)
+ *  - **셈은 끝났거나 이미 처리된(찍은 · 선생님이 정한) 수업** (`settled`, 2026-12-11 Alan — 수업 중에 지각으로 찍었는데 "0회 출석" 이었다).
+ *    찍는 순간 출석이 정해지므로 바로 센다. 안 찍은 수업은 끝나야 결석이다. DB `my_attendance_summary` 도 같다 (마이그레이션 20261211100000)
  *  - 출석 = 한 번 찍음(present) + 선생님이 출석 인정(manual) · **결석 = 선생님이 정한 absent + 끝났는데 기록 없음(null)** —
  *    한 단어다 (2026-10-10 Alan "결석이랑 미출석이랑 같은말이야" → "합쳐줘". 그전에는 `미출석` 을 따로 적었다 — 되살리지 말 것).
  *    둘의 차이는 **누가 정했나**뿐이고 사유가 있으면 그 줄에 사유를 같이 적는다. DB 는 둘을 그대로 따로 둔다(status absent · null) —
  *    선생님이 정한 결석은 학생이 찍어도 바뀌지 않아야 해서다. `my_attendance_summary` 의 absent · missing 도 화면에서 더해 하나로 적는다.
- *  - 지각은 따로 세는 표시다 (수업이 시작된 뒤에 찍음 — 1초라도. 2026-10-10 Alan "지각처리만 확실하게")
+ *  - **지각도 출석이다** — 출석 수에 들어가고, 지각 수는 그 안에서 따로 센다 (수업이 시작된 뒤에 찍음 — 1초라도. 2026-10-10 Alan "지각처리만 확실하게").
+ *    도장도 출석 도장(핫핑크 체크)에 `지` 표시를 붙인다 (2026-12-11 Alan "지각도 출석이라는 표시를 하게 해줘" — 그전에는 하늘색 `지` 도장이라 출석이 아닌 것처럼 보였다)
  *  - 2026-10-10 전의 입실만(in) · 퇴실까지(out)는 마이그레이션 20261010100000 이 전부 present 로 바꿨다 — 그 상태는 더 없다
  * 기수(개강일~종강일)를 고르는 일은 DB 함수와 `pickCurrentTerm` 이 한다 — 여기서는 받은 칸만 다룬다.
  */
@@ -44,11 +47,13 @@ export const isPresentMark = (k: MarkKind) => k === "present" || k === "late";
 
 /**
  * 표시의 이름 · 한 글자 · 색. 강사 격자와 학생 달력이 같이 쓴다 (도장 안에는 한 글자, 넓은 화면에는 이름).
- * 출석은 **브랜드 핫핑크 도장**이다 — 학생이 "출석!" 화면에서 본 그 색이다. 지각은 하늘색(명단의 지각 칩과 같은 색).
+ * 출석은 **브랜드 핫핑크 도장**이다 — 학생이 "출석!" 화면에서 본 그 색이다.
+ * **지각도 출석 도장**(같은 핫핑크 체크)에 하늘색 `지` 를 붙인다 — 이름도 `출석(지각)` (2026-12-11 Alan "지각도 출석이라는 표시를 하게 해줘").
+ * 그전에는 하늘색 `지` 도장 · `지각` 이라 출석이 아닌 것처럼 보였다. 하늘색은 명단의 지각 칩과 같은 색이다 (`AttendanceMark`)
  */
 export const MARK_STYLE: Record<MarkKind, { label: string; letter: string; className: string }> = {
   present: { label: "출석", letter: "출", className: "bg-brand-500 text-white" },
-  late: { label: "지각", letter: "지", className: "bg-sky-500 text-white" },
+  late: { label: "출석(지각)", letter: "지", className: "bg-brand-500 text-white" },
   absent: { label: "결석", letter: "결", className: "bg-red-500 text-white" },
   upcoming: { label: "예정", letter: "", className: "border-2 border-dashed border-line bg-paper text-mist" },
 };
@@ -59,11 +64,17 @@ export const MARK_ORDER: MarkKind[] = ["present", "late", "absent", "upcoming"];
 /** absent = 선생님이 정한 결석 + 끝났는데 기록 없음 (DB `my_attendance_summary` 의 absent + missing) */
 export type DayCounts = { total: number; past: number; present: number; late: number; absent: number };
 
-/** 칸들을 센다 — DB `my_attendance_summary` 와 같은 뜻 (past 이하 숫자는 끝난 수업만) */
+/**
+ * 센 수업인가 — 끝났거나 **이미 처리된(찍은 · 선생님이 정한)** 수업 (2026-12-11 Alan — 수업 중에 지각으로 찍었는데 "0회 출석" 이었다).
+ * 찍는 순간 출석이 정해지므로 바로 센다. 분모(past)에도 같이 들어가 출석률이 100% 를 넘지 않는다. 안 찍은 수업은 끝나야 결석이다
+ */
+export const isSettled = (d: { done: boolean; st: string | null }) => d.done || d.st !== null;
+
+/** 칸들을 센다 — DB `my_attendance_summary` 와 같은 뜻 (past 이하 숫자는 끝났거나 처리된 수업만 — `isSettled`) */
 export function countDays(days: readonly { done: boolean; st: string | null; late: boolean }[]): DayCounts {
   const c: DayCounts = { total: days.length, past: 0, present: 0, late: 0, absent: 0 };
   for (const d of days) {
-    if (!d.done) continue;
+    if (!isSettled(d)) continue;
     c.past++;
     if (d.st === "present" || d.st === "manual") c.present++;
     if (d.late) c.late++;
@@ -177,12 +188,13 @@ export function absenceNoticeMessage(date: string): { title: string; body: strin
 // ─── 내 출석 (학생) ────────────────────────────────────────────────────────────
 
 /**
- * 연속 출석 — 가장 최근에 끝난 수업부터 거꾸로, 출석(지각 포함)이 이어진 횟수.
- * 끝나지 않은 수업은 세지도 끊지도 않는다 (오늘 수업이 아직 진행 중이어도 어제까지의 연속이 그대로 보인다).
+ * 연속 출석 — 가장 최근에 끝났거나 이미 찍은 수업부터 거꾸로, 출석(지각 포함)이 이어진 횟수.
+ * 안 찍었고 끝나지 않은 수업은 세지도 끊지도 않는다 (오늘 수업이 아직 진행 중이어도 어제까지의 연속이 그대로 보인다).
+ * **오늘 수업 중에 찍었으면 바로 하나 늘어난다** (`isSettled`, 2026-12-11 — 그전에는 수업이 끝나야 늘었다).
  * 결석이면 거기서 끊긴다 — 출석으로 세지 않는 날이다.
  */
 export function streakOf(days: readonly { d: string; done: boolean; st: string | null; late: boolean; order?: string | null }[]): number {
-  const past = days.filter((d) => d.done).sort((a, b) => a.d.localeCompare(b.d) || (a.order ?? "").localeCompare(b.order ?? ""));
+  const past = days.filter(isSettled).sort((a, b) => a.d.localeCompare(b.d) || (a.order ?? "").localeCompare(b.order ?? ""));
   let n = 0;
   for (let i = past.length - 1; i >= 0; i--) {
     if (!isPresentMark(dayMark(past[i]))) break;

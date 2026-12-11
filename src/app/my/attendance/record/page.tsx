@@ -25,6 +25,7 @@ const md = (d: string) => formatDate(d, { month: "numeric", day: "numeric", week
  * - **지금 기수(강사가 정한 개강일~종강일)만** 보여 준다. 종강일이 지나면 사라지고 다음 기수로 새로 쌓인다 —
  *   개강 전이면 다음 기수의 수업일을 예정으로 미리 보여 준다 (`my_attendance_days` · `pickRecordTerms`).
  * - 셈은 출석률 카드(`my_attendance_summary`)와 같은 규칙이다: 내가 직접 배정된 현장 반만 · 배정된 날부터 · 끝난 수업 = 수업 끝 (2026-10-10 — 한 번 찍으면 출석).
+ *   끝났거나 **이미 찍은** 수업을 센다 — 수업 중에 찍으면 도장 수 · 연속 출석이 바로 는다 · 지각도 출석이다 (2026-12-11 Alan, `isSettled`).
  * 읽는 것은 전부 `auth.uid()` 로 거르는 DB 함수다 (등급 체계 10 — 스태프에게 열린 표를 직접 읽지 않는다).
  */
 export default async function MyAttendanceRecordPage() {
@@ -141,7 +142,7 @@ export default async function MyAttendanceRecordPage() {
           {months.map((m) => (
             <AttendanceCalendar key={`${m.year}-${m.month}`} year={m.year} month={m.month} stamps={stamps} today={today} />
           ))}
-          <p className="text-xs text-slate">수업일마다 강의실 앞 QR 을 한 번 찍으면 출석 도장이 찍혀요. 수업이 시작된 뒤에 찍으면 지각이에요. 선생님이 출석 인정한 날도 도장이 찍혀요.</p>
+          <p className="text-xs text-slate">수업일마다 강의실 앞 QR 을 한 번 찍으면 출석 도장이 찍혀요. 수업이 시작된 뒤에 찍어도 출석 도장이 찍히고 작은 지 표시가 붙어요. 선생님이 출석 인정한 날도 도장이 찍혀요.</p>
         </section>
       </Reveal>
 

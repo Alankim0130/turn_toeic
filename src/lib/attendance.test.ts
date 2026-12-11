@@ -105,6 +105,15 @@ describe("DB 함수 attendance_scan 의 규칙 — 마지막 마이그레이션 
     expect(lastDef("my_attendance_summary")).toContain("st.status in ('present', 'manual')");
   });
 
+  it("출석률 · 도장 수는 끝났거나 이미 찍은 수업을 센다 — 수업 중에 지각으로 찍어도 바로 출석 (2026-12-11 Alan)", () => {
+    const body = lastDef("my_attendance_summary");
+    expect(body).toContain("(count(*) filter (where dy.done or st.status is not null))::int,");
+    expect(body).toContain("(count(*) filter (where st.status in ('present', 'manual')))::int,");
+    // 안 찍은 수업은 끝나야 결석이다
+    expect(body).toContain("(count(*) filter (where dy.done and st.id is null))::int");
+    expect(body).not.toContain("dy.done and st.status in ('present', 'manual')");
+  });
+
   it("학생 출석 카드 · 내 출석의 '종강' 은 내 반의 종강일 — 2주완성은 앞 절반 마지막 날 (2026-10-13)", () => {
     // 기수 종강일(t.closes_at)을 돌려주면 2주완성 학생에게 들을 수 없는 날까지 '종강' 으로 적힌다
     expect(lastDef("my_attendance_summary")).toContain("t.enrollment_opens_at, max(dy.closes_at),");

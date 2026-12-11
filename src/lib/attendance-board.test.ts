@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   absenceNoticeMessage,
@@ -7,7 +8,10 @@ import {
   classDone,
   countDays,
   dayMark,
+  isPresentMark,
+  isSettled,
   kstNow,
+  MARK_STYLE,
   monthCells,
   monthsBetween,
   pickRecordTerms,
@@ -38,7 +42,7 @@ describe("dayMark — 한 칸의 표시 (한 번 찍으면 출석, 2026-10-10)",
 });
 
 describe("countDays — DB my_attendance_summary 와 같은 셈", () => {
-  it("끝난 수업만 세고, 출석 = 찍음 + 출석 인정, 지각은 따로 센다", () => {
+  it("끝났거나 이미 찍은 수업을 세고, 출석 = 찍음 + 출석 인정(지각 포함), 지각은 그 안에서 따로 센다 (2026-12-11)", () => {
     const days = [
       day("2026-10-06", "present"),
       day("2026-10-07", "present", { late: true }),
@@ -49,8 +53,24 @@ describe("countDays — DB my_attendance_summary 와 같은 셈", () => {
       day("2026-10-13", null, { done: false }),
       day("2026-10-14", "present", { done: false }),
     ];
-    // 결석 2 = 선생님이 정한 결석 1 + 끝났는데 안 찍음 1 (따로 세지 않는다)
-    expect(countDays(days)).toEqual({ total: 8, past: 6, present: 4, late: 2, absent: 2 });
+    // 결석 2 = 선생님이 정한 결석 1 + 끝났는데 안 찍음 1 (따로 세지 않는다). 수업 중에 찍은 10-14 는 바로 센다 — 안 찍은 10-13 은 아직이다
+    expect(countDays(days)).toEqual({ total: 8, past: 7, present: 5, late: 2, absent: 2 });
+  });
+  it("수업 중에 지각으로 찍으면 바로 출석으로 센다 — '0회 출석' 이 되지 않는다 (2026-12-11 Alan 캡처)", () => {
+    const days = [day("2026-12-09", null), day("2026-12-10", null), day("2026-12-11", "present", { done: false, late: true }), day("2026-12-14", null, { done: false })];
+    const c = countDays(days);
+    expect(c).toEqual({ total: 4, past: 3, present: 1, late: 1, absent: 2 });
+    expect(attendancePct(c)).toBe(33);
+    expect(isSettled({ done: false, st: "present" })).toBe(true);
+    expect(isSettled({ done: false, st: null })).toBe(false);
+    expect(isPresentMark(dayMark(days[2]))).toBe(true);
+  });
+  it("지각 도장은 출석 도장(같은 핫핑크) · 이름은 출석(지각) — 하늘색 지각 도장이 따로 서지 않는다", () => {
+    expect(MARK_STYLE.late.className).toBe(MARK_STYLE.present.className);
+    expect(MARK_STYLE.late.label).toBe("출석(지각)");
+    const mark = readFileSync("src/components/ui/AttendanceMark.tsx", "utf8");
+    expect(mark).toContain('const check = kind === "present" || kind === "late";');
+    expect(mark).toContain('{kind === "late" && (');
   });
   it("출석률은 끝난 수업 중 출석 — 끝난 수업이 없으면 null", () => {
     expect(attendancePct({ past: 0, present: 0 })).toBeNull();
@@ -170,6 +190,10 @@ describe("streakOf — 연속 출석", () => {
   it("가장 최근 수업을 빠졌으면 0", () => {
     expect(streakOf([day("2026-10-06", "present"), day("2026-10-07", "absent")])).toBe(0);
     expect(streakOf([day("2026-10-06", "present"), day("2026-10-07", null)])).toBe(0);
+  });
+  it("오늘 수업 중에 찍었으면 바로 하나 늘어난다 — 지각도 (2026-12-11)", () => {
+    expect(streakOf([day("2026-12-10", "present"), day("2026-12-11", "present", { done: false, late: true })])).toBe(2);
+    expect(streakOf([day("2026-12-10", null), day("2026-12-11", "present", { done: false, late: true })])).toBe(1);
   });
   it("아직 안 끝난 수업은 세지도 끊지도 않는다", () => {
     expect(streakOf([day("2026-10-06", "present"), day("2026-10-07", "present"), day("2026-10-08", null, { done: false })])).toBe(2);

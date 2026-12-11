@@ -71,7 +71,7 @@ export function AttendanceBoard({
       <div className="border-b border-line bg-brand-50/60 px-4 py-3">
         <h2 id="board-title" className="font-black text-ink">{title}</h2>
         <p className="mt-0.5 text-xs text-slate">
-          학생 {students}명{assistants > 0 && ` (조교 ${assistants}명 따로)`} × 수업일 {dates.length}일 · 끝난 수업 출석률 {rate === null ? "–" : `${rate}%`} · 결석이 있는 학생 {flagged}명 · 지각이 있는 학생 {lateOnes}명
+          학생 {students}명{assistants > 0 && ` (조교 ${assistants}명 따로)`} × 수업일 {dates.length}일 · 출석률(지각 포함) {rate === null ? "–" : `${rate}%`} · 결석이 있는 학생 {flagged}명 · 지각이 있는 학생 {lateOnes}명
         </p>
         <p className="mt-0.5 text-xs text-slate">결석이 많은 학생이 위로 와요. 결석은 수업이 끝났는데 안 찍은 날과 선생님이 결석으로 정한 날이에요. 날짜를 누르면 그 날 명단으로 가서 출석 인정·결석을 정하거나 결석 알림을 보낼 수 있어요.</p>
         <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1.5 text-xs font-semibold text-slate" aria-label="도장 설명">
