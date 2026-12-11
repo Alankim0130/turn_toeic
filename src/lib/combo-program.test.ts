@@ -36,9 +36,15 @@ describe("합반 속성반 — 과정 값", () => {
     expect(lastWith("add constraint courses_sparta_includes_levels")).toContain("check ((program in ('sparta', 'combo')) = (cardinality(includes_levels) > 0))");
   });
 
-  it("반 권한(DB section_includes)의 스파르타 갈래가 합반도 연다", () => {
+  it("반 권한(DB section_includes) — 합반은 정오 전 시간은 자기 레벨(650), 정오부터는 함께 듣는 레벨(750)만 연다 (2026-12-11 Alan \"오전은 650, 오후는 750\")", () => {
     const sql = lastWith("function private.section_includes");
-    expect(sql).toContain("(pc.program in ('sparta', 'combo') and cc.program = 'score'");
+    expect(sql).toContain("(pc.program = 'sparta' and cc.program = 'score'");
+    expect(sql).toContain("(pc.program = 'combo' and cc.program = 'score'");
+    expect(sql).toContain("and case when private.time_block_start(c.time_block) < time '12:00'");
+    expect(sql).toContain("then cc.target_score = pc.target_score");
+    expect(sql).toContain("else cc.target_score = any (pc.includes_levels) end)");
+    // 예전처럼 시간마다 두 레벨을 다 열지 않는다
+    expect(sql).not.toContain("(pc.program in ('sparta', 'combo') and cc.program = 'score'");
     // 나머지 갈래는 그대로
     expect(sql).toContain("(pc.program = 'score' and cc.id = pc.id and private.time_block_contains(p.time_block, c.time_block))");
     expect(sql).toContain("(pc.program = 'twoweek' and cc.program = 'score'");
