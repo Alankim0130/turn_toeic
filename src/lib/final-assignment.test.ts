@@ -165,4 +165,14 @@ describe("2026-12-08 다음 달 수강증은 이번 달 배정을 건드리지 �
     const page = readFileSync("src/app/admin/verifications/[id]/page.tsx", "utf8");
     expect(page).toMatch(/receiptMonth: receiptMonthOf\(v\.parsed, v\.candidates\)/);
   });
+
+  it("배정 수정(다른 반으로 옮기기)도 같은 검사를 옮기기 전에 한다 (2026-12-11 1월 등록 점검)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("src/app/admin/verifications/actions.ts", "utf8");
+    const fn = src.slice(src.indexOf("export async function updateEnrollment"));
+    expect(fn).toMatch(/const receiptMonth = receiptMonthOf\(ver\.parsed, ver\.candidates\);/);
+    expect(fn).toContain("if (pickedError || !picked || month == null) return { error:");
+    expect(fn.indexOf("receiptMonthMismatch(receiptMonth, [month])")).toBeGreaterThan(-1);
+    expect(fn.indexOf("receiptMonthMismatch(")).toBeLessThan(fn.indexOf(".update({ section_id: sectionId, mode, status: \"active\" })"));
+  });
 });

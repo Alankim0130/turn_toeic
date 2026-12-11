@@ -161,7 +161,7 @@
   **주문 폼은 캡처를 올려야 주문된다**(`TRANSFER_REQUIRED`), 붙이는 길은 `attach_textbook_transfer` 뿐. 받는 곳은 `PICKUP_PLACE` 한곳.
   **교재는 늘 반 편성에서 정한다** — 정하지 못한 반 · 하나라도 등록 안 된 교재가 있으면 주문하지 않는다(학생이 고르는 길을 되살리지 말 것, `orderPlan`). (`d7-1-textbook.md`)
 - **출석**: 한 번 찍으면 출석, **시작 10분까지 출석 · 넘으면 지각**(`LATE_GRACE_MIN` = SQL `attendance_scan`), 결석은 한 단어(`미출석` 금지). **지각도 출석이다**(출석 도장 + `지` · 출석 수에 든다), 찍은 수업은 끝나기 전에도 센다(`isSettled` = SQL `my_attendance_summary`).
-  **교차수강**: 내 반 시간이 아니면 그날 같은 기수 · 같은 강좌 다른 반 시간에 찍어도 내 반 출석(`private.attendance_cross_sessions`). 규칙을 바꾸면 SQL · `attendance.ts` · 포스터 문구(글꼴 다시 만들기)를 같이. (`d7-2-attendance.md`)
+  **교차수강**: 내 반 시간이 아니면 그날 같은 기수 · 같은 강좌 · **같은 과목 · 같은 길이**의 다른 때 반 시간에 찍어도 내 반 출석(`private.attendance_cross_sessions` — 옆 시간 · 한달완성 반은 아니다). 규칙을 바꾸면 SQL · `attendance.ts` · 포스터 문구(글꼴 다시 만들기)를 같이. (`d7-2-attendance.md`)
 - **수업자료실 · LC 음원**: 내 반의 과정 칸, 그 회차 수업일부터 열린다 — DB(`my_round_cells` · `my_open_rounds`)와 화면(`class-rounds.ts`)이 같은 규칙 (바꾸면 둘 다). (`d7-4-class-materials.md` · `d7-lc-audio.md`)
 - **강사 자료 게시판**: 폴더(RC · LC 강사게시판)를 몇월 · 레벨 · 과정 자료로 쓰면 그 칸 학생에게 회차 수업일마다 열리고 **그 달 그 칸은 폴더 자료만**(수업자료실 자료는 닫힘) —
   DB(`my_open_term_rounds` · `my_open_class_rounds`)와 화면(`splitRoundDates`)이 같은 규칙 (바꾸면 둘 다). 강사 · 관리자만. (`d7-7-teacher-board.md`)

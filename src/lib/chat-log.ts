@@ -58,10 +58,27 @@ export async function saveChatLog(admin: SupabaseClient<Database>, row: ChatLogR
     console.error(`[chat] 대화 기록을 적지 못했어요: ${error.code ?? ""} ${error.message}`);
     return false;
   }
-  const cutoff = new Date(now.getTime() - CHAT_LOG_DAYS * 24 * 60 * 60 * 1000).toISOString();
-  const { error: pruneError } = await admin.from("chat_logs").delete().lt("created_at", cutoff);
-  if (pruneError) console.error(`[chat] 지난 대화 기록을 지우지 못했어요: ${pruneError.code ?? ""}`);
+  await pruneChatLogs(admin, now);
   return true;
+}
+
+/**
+ * 90일 지난 대화 기록을 지운다. 적을 때마다 부르고, **매일 새벽 크론도 부른다**(`/api/cron/purge-student-files`, 2026-12-11 점검 —
+ * 적을 때만 지우면 챗봇이 쉬는 동안 · 키를 뺀 동안 90일 지난 줄이 남아 개인정보처리방침의 "90일" 과 어긋난다). 실패해도 던지지 않는다
+ */
+export async function pruneChatLogs(admin: SupabaseClient<Database>, now = new Date()): Promise<boolean> {
+  const cutoff = new Date(now.getTime() - CHAT_LOG_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  try {
+    const { error } = await admin.from("chat_logs").delete().lt("created_at", cutoff);
+    if (error) {
+      console.error(`[chat] 지난 대화 기록을 지우지 못했어요: ${error.code ?? ""}`);
+      return false;
+    }
+    return true;
+  } catch {
+    console.error("[chat] 지난 대화 기록을 지우지 못했어요");
+    return false;
+  }
 }
 
 export type ChatLogView = {

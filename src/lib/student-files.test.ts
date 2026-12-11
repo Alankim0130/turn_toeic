@@ -251,6 +251,7 @@ const cron = vi.hoisted(() => ({
   removed: [] as { bucket: string; paths: string[] }[],
   removeFail: false,
   markNoop: false,
+  chatPruned: [] as string[],
 }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => cron.admin }));
 vi.mock("@/lib/cron-auth", () => ({ authorizedCron: () => true }));
@@ -269,6 +270,7 @@ function fakeAdmin(tables: Record<string, Row[]>) {
       limit: (n: number) => ((limit = n), b),
       in: (c: keyof Row, vs: unknown[]) => (filters.push((r) => vs.includes(r[c])), b),
       update: (p: Partial<Row>) => ((patch = p), b),
+      delete: () => (cron.chatPruned.push(table), b),
       then: (resolve: (v: { data: Row[]; error: null }) => unknown) => {
         const hit = rows.filter((r) => filters.every((f) => f(r))).slice(0, limit);
         if (patch) {
@@ -349,6 +351,13 @@ describe("30일 삭제 크론 (/api/cron/purge-student-files)", () => {
     expect(status).toBe(500);
     expect(body.error).toContain("지운 표시");
     expect(cron.removed).toHaveLength(1);
+  });
+
+  it("같은 새벽에 90일 지난 수업 도우미 대화도 지운다 (2026-12-11 — 적을 때만 지우면 챗봇이 쉬는 동안 남았다)", async () => {
+    cron.chatPruned = [];
+    const { body } = await run({ homework_files: [], study_checkin_files: [] });
+    expect(cron.chatPruned).toEqual(["chat_logs"]);
+    expect(body).toMatchObject({ ok: true, chatLogsPruned: true });
   });
 
   it("지울 것이 없으면 그대로 끝", async () => {

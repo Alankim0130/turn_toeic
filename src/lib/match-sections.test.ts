@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { matchSections, pickTerms, twoWeekSpots, type MatchInput } from "./match-sections";
 import { parseReceipt } from "./receipt";
+import { toMatchInput } from "./held-receipt";
 import type { EnrollSection } from "./enroll-options";
 
 /** 2026년 9월 편성표 모양의 열린 반 (CLAUDE.md 미확정 1 — 60분·120분 반이 따로 있고 850 은 세 시간대) */
@@ -227,6 +228,23 @@ describe("방학달 시간표로 만든 반 — 새 수강증이 그 달 반에 
   it("1월 실전속성 240분 10:00~14:40 — 같은 10:00 시작이어도 180분 반(10:00~13:30)이 아니라 240분 반", () => {
     const p = receipt(["01월 과정", "역전토익 [종합반] 프리미어반", "750 목표 실전속성", "강의실 본관 701호", "수강요일 [4주-01/05] 주5일 (월18회) 프리미어반", "수강시간 10:00~14:40"]);
     expect(matchSections(p, V).result).toEqual({ kind: "match", sectionIds: pair(JAN, 5, "10:00~14:40"), term: "2027-01" });
+  });
+
+  it("650+750 합반 수강증은 레벨 칸이 하나만 읽혀도 실전속성 · 중급속성 반에 붙지 않는다 — 사람이 본다 (2026-12-11 1월 등록 점검)", () => {
+    // 제목 `650+750 목표` 는 750 만 읽힌다 — 같은 10:00~14:40 실전속성 반에 붙으면 안 된다
+    const title = receipt(["01월 과정", "역전토익 [종합반] 프리미어반", "650+750 목표", "강의실 본관 701호", "수강요일 [4주-01/05] 주5일 (월18회) 프리미어반", "수강시간 10:00~14:40"]);
+    expect(title.levels).toEqual([750]);
+    expect(title.comboChain).toBe(true);
+    expect(matchSections(title, V).result).toMatchObject({ kind: "ambiguous" });
+    // 과정명 줄의 650+750 · 레벨 칸 650
+    const line = receipt(["01월 과정", "역전토익 [스파르타 650+750 속성반]", "650 목표", "레벨 650+", "강의실 본관 701호", "수강요일 [4주-01/05] 주5일 (월18회) 프리미어반", "수강시간 10:00~14:40"]);
+    expect(line.comboChain).toBe(true);
+    expect(matchSections(line, V).result).toMatchObject({ kind: "ambiguous" });
+    // 받아 둔 것을 다시 맞출 때도 (남긴 판독 결과에 comboChain)
+    expect(matchSections({ ...toMatchInput({ ...title }), courseMonth: 1 }, V).result).toMatchObject({ kind: "ambiguous" });
+    // 금액 · 시각의 숫자는 합반 표기가 아니다
+    const plain = receipt(["01월 과정", "역전토익 [종합반] 프리미어반", "750 목표 실전속성", "수강료 1,650+750,000원", "강의실 본관 701호", "수강요일 [4주-01/05] 주5일 (월18회) 프리미어반", "수강시간 10:00~14:40"]);
+    expect(plain.comboChain).toBe(false);
   });
 
   it("2월 시간표가 달라지면 2월 수강증은 2월 시각의 반에 붙는다", () => {

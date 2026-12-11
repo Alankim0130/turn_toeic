@@ -121,16 +121,17 @@ export const HOMEWORK_STATUS_LABEL: Record<string, string> = { submitted: "제�
 /**
  * 그 날 수업의 레벨들 — 달력에서 날짜를 누르면 나오는 제출 칸.
  *
- * **중급속성·실전속성(스파르타)은 두 레벨이 다 나온다** (2026-09-19 Alan) — 그 학생은 자기 레벨과
- * `includes_levels`(650+850 · 750+850) 를 함께 듣기 때문이다. 판정 근거는 강좌 행이고
- * **코드에 레벨을 적지 않는다** (작업 원칙 4).
+ * **그 날 내가 들을 수 있는 반들의 레벨이다** — 받는 것은 그 날 내 수업일들(`my_section_ids()` — DB `section_includes` 가 품어 준
+ * 시간 단위 반까지)의 강좌다. 중급속성 · 실전속성(스파르타)이 품은 850 반을 그 날 함께 들으면 850 수업일도 함께 내려와 두 레벨이 다 나온다 (2026-09-19 Alan).
+ * **강좌의 `includes_levels` 로 레벨을 더하지 않는다** (2026-12-11 1월 등록 점검) — 반 권한은 DB 한곳이다. 1월 실전속성(10:00~14:40)처럼
+ * 시간이 850 반(15:40~17:00)과 겹치지 않으면 DB 는 850 반을 열지 않는데(불라방 · 다시보기 없음) 숙제 달력만 매일 850 RC · LC 를 내라고 했고,
+ * 선생님 미제출 화면은 850 을 기다리지 않아 둘이 어긋났다. 코드에 레벨을 적지 않는다 (작업 원칙 4).
  */
 export function levelsOfDay(courses: ({ target_score?: number | null; includes_levels?: number[] | null } | null | undefined)[]): number[] {
   const out = new Set<number>();
   for (const c of courses) {
     if (!c) continue;
     if (typeof c.target_score === "number") out.add(c.target_score);
-    for (const l of c.includes_levels ?? []) out.add(l);
   }
   return [...out].sort((a, b) => a - b);
 }

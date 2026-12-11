@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { authorizedCron } from "@/lib/cron-auth";
+import { pruneChatLogs } from "@/lib/chat-log";
 import { withThumbPaths } from "@/lib/photo-paths";
 import { CHECKIN_BUCKET } from "@/lib/study-checkin";
 import { STUDENT_FILE_RETENTION_DAYS, studentFilePurgeCutoff } from "@/lib/student-file-retention";
@@ -66,6 +67,8 @@ export async function GET(req: NextRequest) {
 
   const admin = createAdminClient();
   const cutoff = studentFilePurgeCutoff();
+  // 같은 새벽에 90일 지난 수업 도우미 대화도 지운다 (2026-12-11 — 적을 때만 지우면 챗봇이 쉬는 동안 남았다). 실패해도 파일 삭제는 한다
+  const chatLogsPruned = await pruneChatLogs(admin);
   const started = Date.now();
   const purged: Record<string, number> = {};
   let more = false;
@@ -86,8 +89,8 @@ export async function GET(req: NextRequest) {
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     console.error(`[purge-student-files] ${message}`);
-    return NextResponse.json({ ok: false, purged, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, purged, chatLogsPruned, error: message }, { status: 500 });
   }
 
-  return NextResponse.json({ ok: true, purged, more, days: STUDENT_FILE_RETENTION_DAYS });
+  return NextResponse.json({ ok: true, purged, more, days: STUDENT_FILE_RETENTION_DAYS, chatLogsPruned });
 }

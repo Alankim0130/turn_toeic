@@ -66,6 +66,12 @@ export type ParsedReceipt = {
   level: number | null;
   /** 과정명이 말하는 레벨 (`중급속성` = 650 · `실전속성` = 750). 없으면 null. 숫자와 다르면 자동 승인하지 않는다 */
   courseLevel: number | null;
+  /**
+   * 원문 어딘가에 **`650+750`**(합반 속성반 이름 · `650+750 목표`)이 있나 (2026-12-11 1월 등록 점검).
+   * 레벨 칸이 하나만 읽히면(`levels` = [750] 또는 [650]) 합반 수강증이 650 중급속성 · 750 실전속성 반에 자동으로 붙을 수 있어서,
+   * 이것이 있으면 대조가 멈추고 사람이 본다 (`matchSections`). 합반 실물 수강증을 아직 못 봤다
+   */
+  comboChain?: boolean;
   program: Program;
   /**
    * 수강요일 줄의 기간 숫자 `[N주-` (2026-10-05) — 한 달 과정 4 · 2주완성 2. 또렷이 하나로 읽혔을 때만, 아니면 null.
@@ -392,6 +398,12 @@ function parseLevels(compact: string): { levels: number[]; font7: boolean } {
   return { levels: anyLevels(compact), font7: false };
 }
 
+/**
+ * 합반 속성반 표기 — `650+750` (앞뒤에 숫자 · 쉼표 · 콜론이 붙은 금액 · 시각은 아니다).
+ * `합반` 낱말은 보지 않는다 — 모든 수강증의 `종합반` 에 들어 있다 (처음 넣었다가 1월 자동 등업 시험이 전부 검토로 갔다)
+ */
+const COMBO_CHAIN = /(?<![\d,:])650[+＋]750(?![\d,:])/;
+
 /** 원문 어디든 적힌 레벨 숫자 (카드 칸을 못 읽었을 때) */
 function anyLevels(compact: string): number[] {
   // 앞뒤에 숫자·콜론이 붙으면 레벨이 아니다 — "16:50" 의 6:50, "1650원" 의 650 을 걸러낸다.
@@ -609,6 +621,8 @@ export function parseReceipt(raw: string): ParsedReceipt {
     Object.entries(RECEIPT_KEYWORDS.spartaLevelWords).find(([word]) => fuzzyIncludes(compact, word, 1))?.[1] ?? null;
 
   const { levels, font7 } = parseLevels(compact);
+  const comboChain = COMBO_CHAIN.test(compact);
+  if (comboChain) warnings.push("650+750 합반 속성반 수강증일 수 있어요");
   if (font7) warnings.push("레벨 칸의 7 이 글꼴 때문에 비틀려 읽혀(150 꼴) 750 으로 봤어요");
   let level = levels[0] ?? null;
   if (level == null && courseLevel != null) {
@@ -643,6 +657,7 @@ export function parseReceipt(raw: string): ParsedReceipt {
     levels,
     level,
     courseLevel,
+    comboChain,
     program,
     weeks: period.weeks,
     times,

@@ -32,12 +32,22 @@ export const dynamic = "force-dynamic";
  * - 질문과 답은 답을 다 보낸 뒤 **누가 물었는지 없이** 적는다(`chat_logs` — 강사 · 관리자가 `/admin/chat-logs` 에서 본다, 90일, 2026-12-09 Alan).
  * - 답은 글자로 흘려 보낸다(text/plain). 화면은 HTML 로 그리지 않는다.
  */
+/** Origin 머리의 호스트 — 주소가 아니면 null */
+function originHost(origin: string): string | null {
+  try {
+    return new URL(origin).host;
+  } catch {
+    return null;
+  }
+}
+
 export async function POST(request: NextRequest) {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) return NextResponse.json({ error: "수업 도우미가 아직 준비 중이에요." }, { status: 503 });
 
   const origin = request.headers.get("origin");
-  if (origin && new URL(origin).host !== request.headers.get("host")) return NextResponse.json({ error: "잘못된 요청이에요." }, { status: 403 });
+  // `Origin: null`(샌드박스 · 파일에서 연 화면) 같은 주소가 아닌 값은 거절 — 그대로 URL 로 읽으면 던져서 500 이 났다 (2026-12-11 점검)
+  if (origin && originHost(origin) !== request.headers.get("host")) return NextResponse.json({ error: "잘못된 요청이에요." }, { status: 403 });
 
   let body: unknown;
   try {

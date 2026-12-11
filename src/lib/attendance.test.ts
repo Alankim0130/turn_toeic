@@ -131,6 +131,22 @@ describe("DB 함수 attendance_scan 의 규칙 — 마지막 마이그레이션 
     expect(sql).toContain("<= st.class_date + private.time_block_start(s.time_block) + interval '10 minutes';");
   });
 
+  it("교차수강은 같은 수업의 다른 때만 — 같은 과목 · 같은 길이 · 겹치지 않는 시간 (2026-12-11 점검: 옆 시간 · 한달완성 반으로 찍히던 것)", () => {
+    const re = /create or replace function private\.attendance_cross_sessions\(/g;
+    const f = [...files].reverse().find((x) => re.test(readFileSync(join(DIR, x), "utf8")))!;
+    expect(f).toContain("attendance_cross_same_class");
+    const sql = readFileSync(join(DIR, f), "utf8");
+    for (const part of [
+      "and x.course_id = own.course_id",
+      "and x.subject is not distinct from own.subject",
+      "and x.first_subject is not distinct from own.first_subject",
+      "private.time_block_end(x.time_block) - private.time_block_start(x.time_block)\n       = private.time_block_end(own.time_block) - private.time_block_start(own.time_block)",
+      "(private.time_block_start(x.time_block) > private.time_block_end(own.time_block)\n          or private.time_block_end(x.time_block) < private.time_block_start(own.time_block))",
+    ])
+      expect(sql, part).toContain(part);
+    expect(sql).toContain("revoke all on function private.attendance_cross_sessions(uuid, date) from public, anon, authenticated;");
+  });
+
   it("'끝난 수업' = 수업 끝 — 세 함수 모두 (퇴실 마감 30분은 없다)", () => {
     for (const name of ["attendance_term_board", "my_attendance_days", "my_attendance_summary"]) {
       const body = lastDef(name);

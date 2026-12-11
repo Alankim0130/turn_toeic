@@ -22,12 +22,13 @@ describe("levelsOfDay — 달력에서 고른 날 낼 수 있는 레벨", () => 
     expect(levelsOfDay([{ target_score: 650, includes_levels: [] }])).toEqual([650]);
   });
 
-  it("중급속성(스파르타 650)은 650·850 두 레벨이 다 나온다", () => {
-    expect(levelsOfDay([{ target_score: 650, includes_levels: [850] }])).toEqual([650, 850]);
+  it("중급속성(스파르타 650)은 그 날 품은 850 반 수업이 함께 내려오면 650·850 두 레벨이 다 나온다", () => {
+    expect(levelsOfDay([{ target_score: 650, includes_levels: [850] }, { target_score: 850 }])).toEqual([650, 850]);
   });
 
-  it("실전속성(스파르타 750)은 750·850", () => {
-    expect(levelsOfDay([{ target_score: 750, includes_levels: [850] }])).toEqual([750, 850]);
+  it("강좌의 includes_levels 로 레벨을 더하지 않는다 — 그 날 850 반을 품지 않았으면 850 숙제는 없다 (2026-12-11, 1월 실전속성 10:00~14:40)", () => {
+    expect(levelsOfDay([{ target_score: 750, includes_levels: [850] }])).toEqual([750]);
+    expect(levelsOfDay([{ target_score: 750, includes_levels: [850] }, { target_score: 750 }, { target_score: 850 }])).toEqual([750, 850]);
   });
 
   it("같은 날 여러 반이면 합치고 중복은 없앤다", () => {

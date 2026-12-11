@@ -4,7 +4,7 @@ import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Icon } from "@/components/ui/Icon";
-import { CHAT_MAX_INPUT, CHAT_PAGE, chatLinkParts, plainAnswer, splitScheduleToken, type ChatTurn } from "@/lib/chat-bot";
+import { CHAT_MAX_INPUT, CHAT_MAX_TURNS, CHAT_PAGE, chatLinkParts, plainAnswer, splitScheduleToken, type ChatTurn } from "@/lib/chat-bot";
 import { ChatSchedule } from "./ChatSchedule";
 import { site } from "@/lib/site";
 import { cn } from "@/lib/utils";
@@ -169,7 +169,11 @@ export function ChatWidget({ signedIn }: { signedIn: boolean }) {
   async function ask(question: string) {
     const q = question.trim();
     if (!q || busy || q.length > CHAT_MAX_INPUT) return;
-    const history = lines.filter((l) => !l.notice).map(({ role, content }) => ({ role, content }));
+    // 앞 대화는 서버가 쓰는 만큼만 보낸다 — 다 보내면 20번째 질문 뒤로 서버의 받는 줄 수(40)를 넘어 "500자 안으로" 로 거절됐다 (2026-12-11 점검)
+    const history = lines
+      .filter((l) => !l.notice)
+      .map(({ role, content }) => ({ role, content }))
+      .slice(-CHAT_MAX_TURNS * 2);
     setLines((ls) => [...ls, { role: "user", content: q }, { role: "assistant", content: "" }]);
     setInput("");
     setBusy(true);

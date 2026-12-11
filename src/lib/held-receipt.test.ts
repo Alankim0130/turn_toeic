@@ -62,8 +62,17 @@ describe("받아 둔 다음 달 수강증 다시 맞추기 (2026-09-22 Alan — 
   it("빠진 칸은 '못 읽음' 으로 채운다 — 대조가 알아서 멈춘다", () => {
     const input = toMatchInput({});
     // weeks(기간 숫자, 2026-10-05)도 예전 기록에는 없다 — "못 읽음" 이라 2주완성이 열리는 자리면 사람이 본다
-    expect(input).toEqual({ level: null, levels: [], courseLevel: null, program: "score", weekly: null, tracks: [], time: null, courseMonth: null, startMonth: null, weeks: null });
+    // comboChain(650+750 합반 표기, 2026-12-11)도 예전 기록에는 없다 — 없으면 합반이 아닌 것으로 본다
+    expect(input).toEqual({ level: null, levels: [], courseLevel: null, comboChain: false, program: "score", weekly: null, tracks: [], time: null, courseMonth: null, startMonth: null, weeks: null });
     expect(matchSections(input, [sec(OCT, "mwf", C650, "10:00~12:10")]).result.kind).toBe("none");
+  });
+
+  it("합반(650+750)으로 보이는 수강증은 그 달 합반 · 속성반이 열리면 다시 맞춘다 — 650 스파르타 반만 기다리지 않는다 (2026-12-11)", () => {
+    const JAN = { year: 2027, month: 1 };
+    const combo = sec(JAN, "mwf", course(9, 650, "combo"), "10:00~14:40");
+    expect(heldReady(1, { level: 650, program: "sparta", comboChain: true }, [combo])).toBe(true);
+    expect(heldReady(1, { level: 650, program: "sparta", comboChain: true }, [sec(JAN, "mwf", C650, "10:00~12:10")])).toBe(false);
+    expect(heldReady(1, { level: 650, program: "sparta" }, [combo])).toBe(false);
   });
 
   it("받아 둔 달 표시는 1~12 의 정수만 읽는다 (JSON null · 문자열은 아니다)", () => {

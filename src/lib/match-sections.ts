@@ -24,7 +24,7 @@ import { termKeyOf, type EnrollSection } from "./enroll-options";
  */
 
 export type MatchInput = Pick<ParsedReceipt, "level" | "levels" | "courseLevel" | "program" | "weekly" | "tracks" | "time" | "courseMonth" | "startMonth"> &
-  Partial<Pick<ParsedReceipt, "weeks">>;
+  Partial<Pick<ParsedReceipt, "weeks" | "comboChain">>;
 
 export type MatchResult =
   | {
@@ -132,7 +132,8 @@ export function matchSections(
   // 속성반 수강증에 **650 과 750 이 함께** 있으면 합반 속성반(650+750, `combo`)일 수 있다 — 앞 숫자로 650 중급속성 반에 넣지 않고 사람이 본다
   // (2026-12-08 1월 등록 준비 점검 — 합반 실물 수강증을 아직 못 봐 자동 대조에 넣지 않았다, `d1-section-access.md` 합반 속성반).
   // 다른 짝(650 + 850 처럼 겹치는 반을 함께 듣는 속성반)은 예전처럼 막지 않는다
-  if (parsed.program === "sparta" && parsed.levels.includes(650) && parsed.levels.includes(750)) {
+  // 레벨 칸이 하나만 읽혀도 원문에 `650+750` 이 있으면 같다 (2026-12-11 1월 등록 점검 — `650+750 목표` 는 750 만, 과정명 줄의 650+750 은 칸에 밀려 안 읽혔다)
+  if ((parsed.program === "sparta" && parsed.levels.includes(650) && parsed.levels.includes(750)) || parsed.comboChain) {
     return { result: { kind: "ambiguous", reason: `속성반 수강증에 650 · 750 이 함께 있어요 — 650+750 합반이면 합반 반을 골라 주세요` }, log };
   }
 

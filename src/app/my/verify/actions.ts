@@ -178,12 +178,12 @@ async function readReceipt(admin: Admin, filePath: string, studentName: string |
 
 /** 스태프 화면에 보여 줄 판독 결과. 원문은 ocr_raw 에 있으니 여기서는 뺀다 */
 function parsedSummary({ parsed, nameMatches }: ReadOk) {
-  const { gates, mode, modeEvidence, card, brandExact, weekly, tracks, levels, level, courseLevel, program, weeks, times, time, months, tuition, warnings } = parsed;
+  const { gates, mode, modeEvidence, card, brandExact, weekly, tracks, levels, level, courseLevel, comboChain, program, weeks, times, time, months, tuition, warnings } = parsed;
   // capturedAt 은 **중복 검사가 다시 읽는 값**이라 반드시 남긴다 (`parsed->>capturedAt`).
   // 수강월(배지 · 개강일 달)은 반 대조가 쓴 값이라 스태프가 "왜 이 달 반인가" 를 볼 수 있게 남긴다 (2026-09-22 — 예전에는 빠져 있었다)
   const { capturedOn, capturedAt, courseMonth, startMonth } = parsed;
   return {
-    gates, mode, modeEvidence, card, brandExact, weekly, tracks, levels, level, courseLevel, program, weeks, times, time, months, courseMonth, startMonth,
+    gates, mode, modeEvidence, card, brandExact, weekly, tracks, levels, level, courseLevel, comboChain, program, weeks, times, time, months, courseMonth, startMonth,
     tuition, warnings, nameMatches, capturedOn, capturedAt,
   };
 }

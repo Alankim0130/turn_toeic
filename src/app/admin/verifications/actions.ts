@@ -118,6 +118,20 @@ export async function updateEnrollment(_prev: ActionState, formData: FormData): 
     redirect(`/admin/verifications/${verificationId}?done=updated`);
   }
 
+  // 승인과 같은 규칙 — 수강증과 다른 달 반으로는 옮기지 않는다 (2026-12-11 1월 등록 점검 — 승인에만 있고 배정 수정에는 없어,
+  // 1월 수강증의 배정을 12월 반으로 잘못 누르면 등록 기간이 12월을 따라갔다. "다음 달 준비가 이번 달을 바꾸면 안 된다").
+  // 반의 달을 못 읽으면 옮기지 않는다 (읽기 오류를 "같은 달" 로 판정하지 않는다)
+  const { data: ver, error: verError } = await admin.from("enrollment_verifications").select("parsed, candidates").eq("id", verificationId).maybeSingle();
+  if (verError || !ver) return { error: "수강증 기록을 읽지 못했어요. 새로고침한 뒤 다시 시도해 주세요." };
+  const receiptMonth = receiptMonthOf(ver.parsed, ver.candidates);
+  if (receiptMonth != null) {
+    const { data: picked, error: pickedError } = await admin.from("class_sections").select("id, term:terms(month)").eq("id", sectionId).maybeSingle();
+    const month = (picked?.term as { month?: number } | null)?.month ?? null;
+    if (pickedError || !picked || month == null) return { error: "고른 반의 달을 읽지 못했어요. 새로고침한 뒤 다시 시도해 주세요." };
+    const mismatch = receiptMonthMismatch(receiptMonth, [month]);
+    if (mismatch) return { error: mismatch };
+  }
+
   // 승인과 같은 규칙 — 옮긴 뒤에도 한 등록 안의 반은 한 달(기수)이고, 종강 전이어야 한다 (`enrollment-window.ts`)
   const [{ data: target }, { data: sibs }] = await Promise.all([
     admin.from("class_sections").select("id, term_id, enrollment_opens_at, closes_at").eq("id", sectionId).maybeSingle(),
