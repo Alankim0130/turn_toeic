@@ -75,7 +75,7 @@ export function AttendanceRate({ rows, link = true }: { rows: Row[]; link?: bool
               {absentCount(r) > 0 && <span className="rounded-full bg-red-100 px-2 py-0.5 text-red-700">결석 {absentCount(r)}</span>}
             </p>
             <p className="mt-2 text-sm font-bold text-ink">{cheer}</p>
-            <p className="mt-1 text-xs text-slate">강의실 QR 을 한 번 찍으면 출석이에요. 수업이 시작된 뒤에 찍어도 출석으로 세고 지각 표시만 붙어요. 선생님이 출석 인정한 날도 들어가요.</p>
+            <p className="mt-1 text-xs text-slate">강의실 QR 을 한 번 찍으면 출석이에요. 수업 시작 10분까지는 출석, 그 뒤에 찍으면 지각 표시가 붙지만 출석으로 세요. 같은 레벨의 다른 시간 수업에 와서 찍어도 출석이에요. 선생님이 출석 인정한 날도 들어가요.</p>
             {/* 출석 달력 · 지난 기록은 따로 둔 화면에 있다 (2026-10-01 Alan — "확인 할 수 있는 공간이 따로") */}
             {link && (
               <Link href="/my/attendance/record" className="mt-3 inline-block text-sm font-bold text-brand-600 hover:underline">

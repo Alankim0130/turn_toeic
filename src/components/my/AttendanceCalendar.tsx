@@ -59,7 +59,12 @@ export function AttendanceCalendar({ year, month, stamps, today }: { year: numbe
                     {list.map((s, j) => (
                       <span key={j} className="flex flex-col items-center">
                         <AttendanceMark kind={s.kind} label={s.label} />
-                        <span className="hidden text-[10px] font-bold text-slate sm:block">{MARK_STYLE[s.kind].label}</span>
+                        {/* 지각한 날은 휴대폰에서도 도장 아래에 `지각` 을 적는다 (2026-12-11 Alan "아래 달력에는 지각이라고 표시해줘") — 다른 날은 넓은 화면에서만 이름 */}
+                        {s.kind === "late" ? (
+                          <span className="text-[10px] font-black leading-tight text-sky-700">지각</span>
+                        ) : (
+                          <span className="hidden text-[10px] font-bold text-slate sm:block">{MARK_STYLE[s.kind].label}</span>
+                        )}
                       </span>
                     ))}
                   </span>

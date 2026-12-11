@@ -31,7 +31,7 @@ export default async function MyAttendancePage() {
       <section aria-label="출석 QR 찍기" className="card p-4 sm:p-6">
         <AttendanceCamera />
         <p className="mt-3 text-center text-xs text-slate">
-          수업 시작 30분 전부터 찍을 수 있고, 수업이 시작된 뒤에 찍으면 지각이에요. 휴대폰 기본 카메라로 QR 을 찍어도 돼요.
+          수업 시작 30분 전부터 찍을 수 있고, 시작 10분이 지나 찍으면 지각이에요. 그날 같은 레벨의 다른 시간 수업에 와서 찍어도 출석이에요. 휴대폰 기본 카메라로 QR 을 찍어도 돼요.
         </p>
       </section>
 

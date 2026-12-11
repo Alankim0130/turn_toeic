@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { absentCount, ATTENDANCE_STATUS, attendanceRate, attendUrl, scanView, tokenFromQr } from "./attendance";
+import { absentCount, ATTENDANCE_STATUS, attendanceRate, attendUrl, LATE_GRACE_MIN, scanView, tokenFromQr } from "./attendance";
 
 describe("내 출석률", () => {
   const base = { late: 0, absent: 0, missing: 0 };
@@ -20,6 +20,12 @@ describe("내 출석률", () => {
 });
 
 describe("출석 결과 문구 (attendance_scan 의 action 마다) — 한 번 찍으면 출석 (2026-10-10)", () => {
+  it("교차수강으로 찍으면 와서 들은 반을 함께 말한다", () => {
+    const v = scanView({ action: "check_in", label: "650 월수금 10:00~12:10", at: "19:05", late: false, starts: "19:00", via: "650 월수금 19:00~21:10" });
+    expect(v).toMatchObject({ tone: "success", title: "출석했어요" });
+    expect(v.body).toContain("650 월수금 19:00~21:10 수업으로 출석했어요(교차수강)");
+    expect(scanView({ action: "check_in", at: "19:15", late: true, starts: "19:00", via: "650 월수금 19:00~21:10" }).body).toContain("19:00에 시작해서 10분이 지나 지각");
+  });
   it("정시 · 지각", () => {
     expect(scanView({ action: "check_in", label: "650+ 월수금 10:00~12:10", at: "09:55", late: false, starts: "10:00" })).toMatchObject({ tone: "success", title: "출석했어요" });
     expect(scanView({ action: "check_in", at: "10:00", late: true, starts: "10:00" })).toMatchObject({ tone: "warning", title: "출석했어요 (지각)" });
@@ -80,10 +86,12 @@ describe("DB 함수 attendance_scan 의 규칙 — 마지막 마이그레이션 
     return sql.slice(start, end);
   };
 
-  it("한 번 찍으면 present — 퇴실 · 입실만(in · out)이 없고, 지각은 수업 시작 시각을 1초라도 지났을 때", () => {
+  it("한 번 찍으면 present — 퇴실 · 입실만(in · out)이 없고, 지각은 수업 시작 10분이 지났을 때 (2026-12-11 — 그전에는 1초라도)", () => {
     const body = lastDef("attendance_scan");
     expect(body).toContain("'present'");
-    expect(body).toContain("v_late := v_kst > v_target.starts;");
+    expect(body).toContain("v_late := v_kst > v_target.starts + interval '10 minutes';");
+    expect(body).not.toContain("v_late := v_kst > v_target.starts;");
+    expect(LATE_GRACE_MIN).toBe(10);
     expect(body).not.toContain("interval '7 minutes'");
     expect(body).not.toMatch(/status = 'in'|'out'|check_out_at|already_in/);
     // 찍을 수 있는 때는 시작 30분 전 ~ 끝 (안내 문구 · 포스터의 "30분 전" 과 같은 숫자)
@@ -93,6 +101,34 @@ describe("DB 함수 attendance_scan 의 규칙 — 마지막 마이그레이션 
   it("상태 값 셋 — present · manual · absent", () => {
     const f = [...files].reverse().find((x) => readFileSync(join(DIR, x), "utf8").includes("attendance_stamps_status_check check"));
     expect(readFileSync(join(DIR, f!), "utf8")).toContain("check (status in ('present', 'manual', 'absent'))");
+  });
+
+  it("교차수강 — 내 반이 먼저, 아니면 그날 같은 기수 · 같은 강좌 다른 반 시간에 찍어도 내 반에 도장 (2026-12-11 Alan)", () => {
+    const body = lastDef("attendance_scan");
+    expect(body).toContain("from private.attendance_cross_sessions(v_uid, v_today) b");
+    expect(body).toContain("order by x.pri, x.starts");
+    // 도장은 내 반(section_id)에 — 교차수강 칸의 section_id 는 내 반이다
+    expect(body).toContain("values (v_uid, v_target.section_id, v_today, 'present', v_now, v_late, v_method)");
+    expect(body).toContain("'via', v_target.via_label");
+    const f = files.find((x) => x.includes("attendance_grace_cross"))!;
+    const sql = readFileSync(join(DIR, f), "utf8");
+    const cross = sql.slice(sql.indexOf("create or replace function private.attendance_cross_sessions"), sql.indexOf("\n$$;", sql.indexOf("create or replace function private.attendance_cross_sessions")));
+    for (const part of [
+      "from private.attendance_sessions(p_uid, p_date) mine",
+      "on x.term_id = own.term_id",
+      "and x.course_id = own.course_id",
+      "and x.id <> own.id",
+      "join public.session_dates d on d.section_id = x.id and d.date = p_date",
+      "where not x.recorded",
+      "and p_date between x.enrollment_opens_at and x.closes_at",
+    ])
+      expect(cross, part).toContain(part);
+    expect(sql).toContain("revoke all on function private.attendance_cross_sessions(uuid, date) from public, anon, authenticated;");
+    // 이번 달(12월) 시작 10분 안에 찍은 지각은 출석으로 고친다 — 찍은 것(present)만, 12월부터만
+    expect(sql).toMatch(/update public\.attendance_stamps st\s+set late = false/);
+    expect(sql).toContain("and st.status = 'present'");
+    expect(sql).toContain("and st.class_date >= date '2026-12-01'");
+    expect(sql).toContain("<= st.class_date + private.time_block_start(s.time_block) + interval '10 minutes';");
   });
 
   it("'끝난 수업' = 수업 끝 — 세 함수 모두 (퇴실 마감 30분은 없다)", () => {

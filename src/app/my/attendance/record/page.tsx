@@ -142,7 +142,7 @@ export default async function MyAttendanceRecordPage() {
           {months.map((m) => (
             <AttendanceCalendar key={`${m.year}-${m.month}`} year={m.year} month={m.month} stamps={stamps} today={today} />
           ))}
-          <p className="text-xs text-slate">수업일마다 강의실 앞 QR 을 한 번 찍으면 출석 도장이 찍혀요. 수업이 시작된 뒤에 찍어도 출석 도장이 찍히고 작은 지 표시가 붙어요. 선생님이 출석 인정한 날도 도장이 찍혀요.</p>
+          <p className="text-xs text-slate">수업일마다 강의실 앞 QR 을 한 번 찍으면 출석 도장이 찍혀요. 수업 시작 10분이 지나 찍어도 출석 도장이 찍히고 작은 지 표시와 지각 글자가 붙어요. 선생님이 출석 인정한 날도 도장이 찍혀요.</p>
         </section>
       </Reveal>
 

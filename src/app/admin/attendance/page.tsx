@@ -50,7 +50,8 @@ const ERRORS: Record<string, string> = {
 
 /**
  * 출석 (2026-09-21 Alan — "입실과 퇴실 다 받자! 조교에게도 명단을 열어줘" → 2026-10-10 Alan — "한번만 찍어도 인정 … 수업시작하고 1초라도 늦으면 지각"). **강사·관리자·조교.**
- * 한 번 찍으면 출석이고 수업이 시작된 뒤에 찍으면 지각이다 — 판정은 DB 함수 `attendance_scan`, 셈은 `attendance-board.ts` 와 SQL 이 같은 규칙.
+ * 한 번 찍으면 출석이고 수업 시작 10분이 지나 찍으면 지각이다(2026-12-11 — 그전에는 시작 뒤 1초라도) · 같은 강좌 다른 반 시간에 찍어도 자기 반 출석(교차수강) —
+ * 판정은 DB 함수 `attendance_scan`, 셈은 `attendance-board.ts` 와 SQL 이 같은 규칙.
  * **기수 하나만 보여 준다** (2026-09-22 · 2026-10-01 Alan — "해당달의 종강일이 되면 모두 사라지고, 다음달의 개강일에 맞춰서 새로운 수강생들로"):
  * 오늘이 든 기수(없으면 다음 기수)의 개강일~종강일 안에서만 보여 준다. 기수 고르기는 `pickCurrentTerm`(날짜를 정한 기수만),
  * 명단·격자·처리의 기간 판정은 DB 함수가 다시 한다 (20260922113000 · 20261001100000).
@@ -94,7 +95,7 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
   const q = (date: string) => `/admin/attendance?${termQ}date=${date}`;
 
   const header = (
-    <PageHeader icon="location" title="출석" description="강의실 앞 포스터 QR 을 한 번 찍으면 출석이에요. 수업이 시작된 뒤에 찍으면 지각으로 적히고, 기기 문제 등은 사유를 적어 출석 인정으로 바꿔 주세요.">
+    <PageHeader icon="location" title="출석" description="강의실 앞 포스터 QR 을 한 번 찍으면 출석이에요. 수업 시작 10분이 지나 찍으면 지각으로 적혀요. 그날 같은 강좌의 다른 시간 수업에 와서 찍어도 자기 반 출석이에요(교차수강). 기기 문제 등은 사유를 적어 출석 인정으로 바꿔 주세요.">
       <Link href="/admin/attendance/poster" className="btn-primary">
         <Icon name="camera" size={18} />
         출석 QR 포스터
