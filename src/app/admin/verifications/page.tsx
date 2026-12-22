@@ -89,6 +89,14 @@ export default async function VerificationsPage({ searchParams }: { searchParams
           <RematchHeldButton />
         </div>
       )}
+      {status === "pending" && (
+        <div className="mb-4 flex flex-col gap-3 rounded-xl2 border border-line bg-paper p-4 text-sm sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-slate">
+            <b className="text-ink">맞는 반이 아직 없어 검토로 온 수강증은</b> 그 반을 열면 저절로 다시 맞춰 자동 등업해요 (이름 · 강의실 같은 다른 조건도 다 맞을 때). 반을 열었는데 남아 있다면 눌러 주세요.
+          </p>
+          <RematchHeldButton />
+        </div>
+      )}
 
       {(rows ?? []).length === 0 ? (
         <EmptyState icon="verify" title="해당 상태의 신청이 없습니다" description="학생이 수강증을 올리면 여기에 표시됩니다." />

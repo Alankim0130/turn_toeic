@@ -188,7 +188,7 @@ export async function setAutoVerify(_prev: ActionState, formData: FormData): Pro
 }
 
 /**
- * 받아 둔 다음 달 수강증을 **지금** 다시 맞춘다 (2026-09-22). 보통은 반을 열 때 저절로 돌지만(반 편성의 개설·상태 변경),
+ * 받아 둔 다음 달 수강증 · 맞는 반이 없어서만 검토로 간 수강증을 **지금** 다시 맞춘다 (2026-09-22 · 2026-12-22). 보통은 반을 열 때 저절로 돌지만(반 편성의 개설·상태 변경),
  * 반을 다른 길(SQL 등)로 열었거나 그때 실패했을 때의 길이다. 배정은 승인과 같은 일이라 승인 권한과 같이 조교도 누른다.
  */
 export async function rematchHeldNow(): Promise<ActionState> {
@@ -198,7 +198,7 @@ export async function rematchHeldNow(): Promise<ActionState> {
   revalidatePath("/admin/students");
   revalidatePath("/admin/verifications");
   if (r.approved + r.review === 0) {
-    return { ok: true, message: r.waiting > 0 ? `아직 맞출 반이 없어요 — ${r.waiting}건은 그 달 반이 열릴 때까지 기다려요.` : "받아 둔 수강증이 없어요." };
+    return { ok: true, message: r.waiting > 0 ? `아직 맞출 반이 없어요 — ${r.waiting}건은 그 달 반이 열릴 때까지 기다려요.` : "지금 새로 맞출 수강증이 없어요." };
   }
   return {
     ok: true,

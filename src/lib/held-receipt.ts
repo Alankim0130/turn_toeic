@@ -64,3 +64,19 @@ export function toMatchInput(parsed: StoredParsed): MatchInput {
     weeks: parsed.weeks ?? null,
   };
 }
+
+/**
+ * 검토 대기 중인 자동 접수 중 **맞는 반이 없어서만** 멈춘 것 — 다른 자동 승인 조건(이름 · 카드 · 강의실 · 위조 신호 …)은 다 통과했다 (2026-12-22 Alan
+ * "이거 자동으로 되도록 설정해줘" — 1월 650 월수금 12:30~14:40 불라방 수강증이 그 반이 열리기 전에 올라와 검토로 갔고, 반이 열려도 다시 맞추지 않았다).
+ * 반이 열릴 때마다(`rematchHeldVerifications`) 이것들도 다시 맞춘다 — 받아 둔 것(`hold`)은 따로 다룬다. 수동 등업신청은 아니다(고른 반은 배정이 아니다)
+ */
+export function retryableNoMatch(row: { source?: string | null; candidates: unknown }): boolean {
+  if (row.source !== "auto") return false;
+  const c = row.candidates && typeof row.candidates === "object" && !Array.isArray(row.candidates) ? (row.candidates as Record<string, unknown>) : null;
+  if (!c || heldMonthOfCandidates(c) != null) return false;
+  const blockers = c.blockers;
+  return Array.isArray(blockers) && blockers.length === 1 && blockers[0] === "no_match";
+}
+
+const heldMonthOfCandidates = (c: Record<string, unknown>) => (typeof c.hold === "number" ? c.hold : null);
+
