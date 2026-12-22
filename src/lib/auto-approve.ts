@@ -50,7 +50,12 @@ export type AutoApproveBlocker =
    * (옛 기록용) 2026-10-05 몇 시간 동안 2주완성 수강증을 모두 사람에게 보냈다 — 표기를 확인하기 전이었다.
    * 같은 날 Alan 이 표기(`[2주-…]`)를 알려 줘 더는 붙이지 않는다. 그때 남은 기록의 까닭을 읽으려고 이름만 둔다
    */
-  | "two_week";
+  | "two_week"
+  /**
+   * 수동 등업신청에서 학생이 고른 반이 수강증으로 찾은 반과 다르다 (2026-12-22 Alan "수동도 자동으로 되게 바꿔줘", `manualAutoApproveBlockers`).
+   * 고른 반은 학생이 스스로 정한 것이라 수강증이 그 반을 가리킬 때만 자동으로 넣는다 — 다르면 강사가 둘을 맞대 본다
+   */
+  | "choice_differs";
 
 export type AutoApproveFlags = {
   duplicateImage: boolean;
@@ -91,6 +96,36 @@ export function autoApproveBlockers({ parsed, nameMatches, flags, matched, perio
   return out;
 }
 
+/** 같은 반 묶음인가 — 순서 · 중복은 보지 않는다 (주5일은 월수금 + 화목금 두 반) */
+function sameIdSet(a: readonly number[], b: readonly number[]): boolean {
+  const x = new Set(a);
+  const y = new Set(b);
+  return x.size > 0 && x.size === y.size && [...x].every((id) => y.has(id));
+}
+
+/**
+ * **수동 등업신청의 자동 승인 조건** (2026-12-22 Alan "수동도 자동으로 되게 바꿔줘").
+ *
+ * 예전에는 수동 신청을 늘 강사가 봤다 — 고른 반을 그대로 넣으면 아무 수강증이나 올리고 원하는 반을 가져갈 수 있어서다.
+ * 그래서 **수강증만 올리기와 똑같은 검사**(`autoApproveBlockers`)에 하나를 더한다: 학생이 고른 반 = 수강증으로 찾은 반.
+ * 수강증이 반을 못 가리키면 `no_match`, 다른 반을 가리키면 `choice_differs` 로 강사에게 간다.
+ * 반을 바꾼 수강증의 바꿔 넣기(`class-change.ts`)는 하지 않는다 — 그 달 반이 이미 있으면(`already_enrolled`) 강사가 본다.
+ */
+export function manualAutoApproveBlockers(
+  input: Omit<AutoApproveInput, "matched"> & {
+    /** 반 대조가 찾은 반 — 못 찾았으면 null */
+    matchedIds: readonly number[] | null;
+    /** 학생이 고른 반 (`resolveEnrollChoice` 가 서버에서 다시 푼 것) */
+    chosenIds: readonly number[];
+  },
+): AutoApproveBlocker[] {
+  const { matchedIds, chosenIds, ...rest } = input;
+  const matched = matchedIds != null && matchedIds.length > 0;
+  const out = autoApproveBlockers({ ...rest, matched });
+  if (matched && !sameIdSet(matchedIds, chosenIds)) out.unshift("choice_differs");
+  return out;
+}
+
 /** 승인 화면에 적는 말 — "왜 자동 등업이 안 됐나" (candidates.blockers) */
 export const BLOCKER_LABEL: Record<AutoApproveBlocker, string> = {
   no_match: "딱 맞는 반을 못 찾음",
@@ -108,6 +143,7 @@ export const BLOCKER_LABEL: Record<AutoApproveBlocker, string> = {
   period_unclear: "수강 기간 숫자(4주 · 2주)를 또렷이 못 읽음 — 같은 시간에 2주완성반이 있어 한 달 반이 맞는지 강사가 확인",
   month_unclear: "몇 월 과정인지 못 읽음 — 지금 열린 달의 반을 골라 뒀어요. 다음 달 수강증이면 그 달 반을 연 뒤 그 반으로 승인해 주세요",
   two_week: "2주완성 수강증 — 표기를 확인하기 전이라 강사가 반을 확인",
+  choice_differs: "학생이 고른 반과 수강증에 적힌 반이 다름",
 };
 
 /**

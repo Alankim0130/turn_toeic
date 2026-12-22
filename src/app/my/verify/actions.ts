@@ -18,7 +18,7 @@ import { matchSections, twoWeekSpots } from "@/lib/match-sections";
 import { assignedLabels } from "@/lib/assigned-label";
 import { approveVerificationWith } from "@/lib/approve-verification";
 import { receiptFlags, type FlagInput } from "@/lib/verify-flags";
-import { autoApproveBlockers } from "@/lib/auto-approve";
+import { autoApproveBlockers, manualAutoApproveBlockers } from "@/lib/auto-approve";
 import { readAutoVerify } from "@/lib/auto-verify";
 import { sendTextbookNotice } from "@/lib/textbook-guide";
 import type { TextbookNotice } from "@/lib/textbook";
@@ -201,6 +201,43 @@ function uploadSeat(filePath: string, read: ReadReceipt, sections: EnrollSection
   );
 }
 
+type ClassReplace = Extract<Awaited<ReturnType<typeof planClassChangeFor>>, { kind: "replace" }>;
+
+/**
+ * 바로 등업한다 — 수강증만 올리기와 수동 등업신청(2026-12-22 Alan "수동도 자동으로 되게 바꿔줘")이 **같은 길**로 넣는다.
+ * 스태프 알림 · 불라방 교재비 안내 · 화면 새로고침까지 한곳. 승인 단계에서 막히면(이미 같은 반에 배정 등) null — 검토 대기로 남는다
+ */
+async function approveNow(
+  admin: Admin,
+  input: { verificationId: number; userId: string; sections: EnrollSection[]; sectionIds: number[]; read: ReadOk; replace?: ClassReplace | null },
+): Promise<SubmitVerificationResult | null> {
+  const { verificationId, userId, sections, sectionIds, read, replace } = input;
+  const approved = await approveVerificationWith(admin, {
+    verificationId,
+    userId,
+    sectionIds,
+    mode: read.parsed.mode,
+    confidence: 100,
+    ...(replace ? { replace: { absorb: replace.absorb, remove: replace.remove } } : {}),
+  });
+  if (!approved.ok) return null;
+  notifyAutoApproved(admin, userId, approved.status, !!replace && replace.remove.length > 0);
+  // 불라방이면 그 달 내 반 교재비를 팝업과 알림함에 (그 달 이미 안내했거나 교재 · 계좌가 아직 없으면 없다)
+  const textbook = read.parsed.mode === "live" ? await sendTextbookNotice(admin, userId, approved.termId) : null;
+  done();
+  return {
+    ok: true,
+    approved: true,
+    preliminary: approved.status === "preliminary",
+    assigned: assignedLabels(sections, sectionIds, read.parsed.mode),
+    // 뺀 이전 반 — 같은 반을 다시 캡처했거나 수강 방식만 바뀌었으면 뺀 반이 없다
+    ...(replace && replace.remove.length > 0
+      ? { replaced: assignedLabels(sections, replace.remove.map((e) => e.section.id), replace.remove[0].mode === "live" ? "live" : "onsite") }
+      : {}),
+    ...(textbook ? { textbook } : {}),
+  };
+}
+
 /** 올라온 수강증 한 장 → 위조 신호 검사 입력 (`receiptFlags`, 한곳에서 잰다 — `src/lib/verify-flags.ts`) */
 function flagInput(userId: string, read: ReadReceipt, sectionIds: readonly number[]): FlagInput {
   const parsed = read.ok ? read.parsed : null;
@@ -358,31 +395,8 @@ export async function submitVerification(input: { filePath: string }): Promise<S
   }
 
   if (autoApprove && read && matched) {
-    const approved = await approveVerificationWith(admin, {
-      verificationId: inserted.id,
-      userId: user.id,
-      sectionIds: matched.sectionIds,
-      mode: read.parsed.mode,
-      confidence: 100,
-      ...(replace ? { replace: { absorb: replace.absorb, remove: replace.remove } } : {}),
-    });
-    if (approved.ok) {
-      notifyAutoApproved(admin, user.id, approved.status, !!replace && replace.remove.length > 0);
-      // 불라방이면 그 달 내 반 교재비를 팝업과 알림함에 (그 달 이미 안내했거나 교재 · 계좌가 아직 없으면 없다)
-      const textbook = read.parsed.mode === "live" ? await sendTextbookNotice(admin, user.id, approved.termId) : null;
-      done();
-      return {
-        ok: true,
-        approved: true,
-        preliminary: approved.status === "preliminary",
-        assigned: assignedLabels(sections, matched.sectionIds, read.parsed.mode),
-        // 뺀 이전 반 — 같은 반을 다시 캡처했거나 수강 방식만 바뀌었으면 뺀 반이 없다
-        ...(replace && replace.remove.length > 0
-          ? { replaced: assignedLabels(sections, replace.remove.map((e) => e.section.id), replace.remove[0].mode === "live" ? "live" : "onsite") }
-          : {}),
-        ...(textbook ? { textbook } : {}),
-      };
-    }
+    const approved = await approveNow(admin, { verificationId: inserted.id, userId: user.id, sections, sectionIds: matched.sectionIds, read, replace });
+    if (approved) return approved;
     // 승인 단계에서 막히면(이미 같은 반에 배정 등) 검토 대기로 남긴다 — 접수는 됐다
   }
 
@@ -412,9 +426,13 @@ export async function submitVerification(input: { filePath: string }): Promise<S
  * 수동 등업신청 — 학생이 **레벨 · 종합/단과 · 요일 · 시간대**를 직접 골라 낸다 (2026-09-17 Alan 요청 → 2026-10-06 단과도 고른다).
  * 자동 판정이 틀렸을 때의 길이다.
  *
- * **고른 것이 곧 배정은 아니다.** 여기서는 "이렇게 신청했다" 만 기록하고, 수강증이 진짜인지는 스태프가 보고 승인한다 —
- * 그러지 않으면 아무 파일이나 올리고 원하는 반을 스스로 가져갈 수 있다.
+ * **고른 것이 곧 배정은 아니다.** 고른 반을 그대로 넣으면 아무 파일이나 올리고 원하는 반을 스스로 가져갈 수 있다.
  * 화면이 보낸 반 id 는 믿지 않고 **서버가 `resolveEnrollChoice` 로 다시 푼다.**
+ *
+ * **수강증이 고른 반을 가리키면 바로 등업한다** (2026-12-22 Alan "수동도 자동으로 되게 바꿔줘" — 1월 650 월수금 12:30 불라방 수강증이
+ * 반도 이름도 맞는데 수동으로 냈다는 이유만으로 검토에 남았다). 조건은 수강증만 올리기와 **똑같은 검사**(`autoApproveBlockers`) +
+ * 반 대조가 찾은 반 = 학생이 고른 반 (`manualAutoApproveBlockers`) + 긴급 스위치 켜짐 + 정정 요청이 아님. 하나라도 어긋나면 예전처럼
+ * 강사가 보고, 승인 화면에 까닭을 적는다. 수동 신청은 거절하지 않는다 — 자동 판정이 틀렸을 때 오는 길이다.
  */
 export async function submitManualVerification(input: {
   filePath: string;
@@ -430,10 +448,12 @@ export async function submitManualVerification(input: {
   const { user, admin } = guarded;
   const filePath = String(input.filePath);
 
-  const [openSections, { data: profile }, twoWeekSlots] = await Promise.all([
+  const [openSections, { data: profile }, twoWeekSlots, auto] = await Promise.all([
     readMyOpenEnrollSections(),
     admin.from("profiles").select("name").eq("id", user.id).maybeSingle(),
     fetchTwoWeekSlots(admin),
+    // 긴급 스위치 — 꺼져 있으면(읽지 못해도) 수동 신청도 자동 등업하지 않는다
+    readAutoVerify(admin),
   ]);
   // 열린 반을 읽지 못하면 고른 반을 풀 수 없다 — "그 반이 없어요" 로 잘못 말하지 않고 다시 해 보게 한다 (2026-10-29)
   if (openSections == null) return { ok: false, error: "열린 반 목록을 읽지 못했어요. 잠시 후 다시 시도해 주세요." };
@@ -449,11 +469,27 @@ export async function submitManualVerification(input: {
 
   // **수동 신청도 같은 수강증 검사를 한다** (2026-09-22). 예전에는 수동 신청에 아무 검사가 없어서, 위조 신호 네 가지가
   // 자동 승인만 막고 **수동 등업신청으로 내면 파일 중복 · 같은 초 캡처 · 색 검사를 모두 비껴갔다** — 셋 다 스태프가 그림을 봐서는
-  // 알 수 없는 신호다. 판정(거절 · 자동 승인)은 하지 않고 승인 화면에만 적는다 — 수동 신청은 늘 스태프가 본다.
+  // 알 수 없는 신호다. 거절은 하지 않는다. 신호가 하나라도 있으면 자동 등업도 하지 않고(2026-12-22 부터 수동도 자동 등업 — 아래) 승인 화면에 적는다.
   // 읽은 레벨·시간·이름도 함께 남아 스태프가 학생이 고른 반과 수강증을 맞대 볼 수 있다
-  const outcome = await readReceipt(admin, filePath, profile?.name ?? null, twoWeekSpots(sections, twoWeekSlots));
+  const spots = twoWeekSpots(sections, twoWeekSlots);
+  const outcome = await readReceipt(admin, filePath, profile?.name ?? null, spots);
   const read = outcome.ok ? outcome : null;
   const flags = await receiptFlags(admin, flagInput(user.id, outcome, resolved.sectionIds));
+  // 수강증이 가리키는 반 — 수강증만 올리기와 같은 대조. 학생이 고른 반과 같아야 자동 등업한다 (2026-12-22)
+  const decision = read ? decideVerification(read.parsed, openTermsOf(sections), todayKST()) : null;
+  const match = read ? matchSections(read.parsed, sections, { twoWeekSpots: spots }) : null;
+  const matched = match?.result.kind === "match" ? match.result : null;
+  const blockers = read
+    ? manualAutoApproveBlockers({
+        parsed: read.parsed,
+        nameMatches: read.nameMatches,
+        flags,
+        matchedIds: matched?.sectionIds ?? null,
+        chosenIds: resolved.sectionIds,
+        periodUnclear: matched?.periodUnclear === true,
+        monthUnclear: matched?.monthUnclear === true,
+      })
+    : null;
 
   // 자동 승인된 뒤 "반이 달라요" 로 온 정정 요청인가 (2026-09-18 Alan 팝업). **같은 수강증**(같은 파일 · 같은 그림 · 같은 초 캡처)이
   // 그 달 반으로 승인돼 있으면 그 id 를 남겨 스태프가 새로 승인하지 않고 기존 승인의 '배정 수정' 에서 고치게 한다 — 새로 승인하면 등록이 두 건 생긴다.
@@ -471,23 +507,44 @@ export async function submitManualVerification(input: {
         .limit(20)
     : { data: null };
   const prior = sameCaptureRow(approvedRows ?? [], { path: filePath, hash: outcome.hash, capturedAt: read?.parsed.capturedAt ?? null });
+  // 받아 둘 다음 달 수강증 · 거절감인 수강증(다른 센터 · 지난달)은 자동 등업하지 않는다 — 대조도 대개 못 맞추지만 한 번 더 막는다
+  const autoApprove = auto.on && !prior && decision?.kind === "review" && !!matched && blockers?.length === 0;
 
   // 같은 등록(같은 그림 · 같은 반 · 같은 시간)을 다시 낸 것만 바꿔 넣는다 — 단과를 둘 산 학생이 수동 신청을 두 번 내도 첫째가 남는다 (2026-10-06)
   await replacePendingReceipts(admin, user.id, filePath, uploadSeat(filePath, outcome, sections, resolved.sectionIds));
 
-  const { error } = await admin.from("enrollment_verifications").insert({
-    user_id: user.id,
-    file_path: filePath,
-    source: "manual",
-    requested_section_ids: resolved.sectionIds,
-    result: null,
-    ocr_raw: outcome.ocr,
-    parsed: read ? parsedSummary(read) : null,
-    file_hash: outcome.hash,
-    candidates: { ...(prior ? { correctionOf: prior.id } : {}), nameMatches: read?.nameMatches ?? null, flags },
-  });
+  const { data: inserted, error } = await admin
+    .from("enrollment_verifications")
+    .insert({
+      user_id: user.id,
+      file_path: filePath,
+      source: "manual",
+      requested_section_ids: resolved.sectionIds,
+      result: null,
+      ocr_raw: outcome.ocr,
+      parsed: read ? parsedSummary(read) : null,
+      file_hash: outcome.hash,
+      // 반 대조 · 자동 등업을 막은 까닭도 남긴다 (2026-12-22) — 승인 화면의 "자동 등업하지 않은 까닭" 이 읽는다.
+      // 미리 골라 두는 반은 예전처럼 학생이 고른 반이다 (`requested_section_ids` 가 먼저)
+      candidates: {
+        ...(prior ? { correctionOf: prior.id } : {}),
+        nameMatches: read?.nameMatches ?? null,
+        flags,
+        ...(match ? { rule: "key-match", result: match.result, log: match.log } : {}),
+        ...(blockers ? { blockers } : {}),
+        ...(auto.on ? {} : { autoOff: auto.reason }),
+      },
+    })
+    .select("id")
+    .single();
   if (error?.code === "23505") return { ok: false, error: "같은 수강증이 방금 접수됐어요. 화면을 새로고침해 확인해 주세요." };
-  if (error) return { ok: false, error: "접수 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요." };
+  if (error || !inserted) return { ok: false, error: "접수 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요." };
+
+  if (autoApprove && read) {
+    const approved = await approveNow(admin, { verificationId: inserted.id, userId: user.id, sections, sectionIds: resolved.sectionIds, read });
+    if (approved) return approved;
+    // 승인 단계에서 막히면 검토 대기로 남긴다 — 접수는 됐다
+  }
 
   notifyNew(admin, user.id, true);
   done();

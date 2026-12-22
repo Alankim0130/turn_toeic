@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { autoApproveBlockers, BLOCKER_LABEL, blockerLines, type AutoApproveBlocker, type AutoApproveInput } from "./auto-approve";
+import { autoApproveBlockers, BLOCKER_LABEL, blockerLines, manualAutoApproveBlockers, type AutoApproveBlocker, type AutoApproveInput } from "./auto-approve";
 
 const quiet = { duplicateImage: false, staleCapture: false, sameCapture: false, alreadyEnrolled: [], decidedBefore: null } as const;
 const ok: AutoApproveInput = {
@@ -56,7 +56,9 @@ describe("막은 까닭의 이름", () => {
     const unmatched = autoApproveBlockers({ parsed: {}, nameMatches: false, matched: false, flags });
     const unclear = autoApproveBlockers({ parsed: {}, nameMatches: false, matched: true, periodUnclear: true, monthUnclear: true, flags });
     // two_week · palette 는 옛 기록의 까닭이라 지금은 붙지 않는다 — 그 기록을 읽을 이름표만 둔다 (palette 는 2026-10-06 에 뺀 검사)
-    const all = new Set<AutoApproveBlocker>([...unmatched, ...unclear, "two_week", "palette"]);
+    // choice_differs 는 수동 등업신청에서만 붙는다 (2026-12-22)
+    const manual = manualAutoApproveBlockers({ parsed: {}, nameMatches: false, matchedIds: [1], chosenIds: [2], flags });
+    const all = new Set<AutoApproveBlocker>([...unmatched, ...unclear, ...manual, "two_week", "palette"]);
     expect([...all].sort()).toEqual(Object.keys(BLOCKER_LABEL).sort());
     for (const b of all) expect(BLOCKER_LABEL[b]?.length, b).toBeGreaterThan(0);
   });
