@@ -44,6 +44,8 @@ function fakeClient() {
       const b = {
         select: () => b,
         in: (col: string, vals: unknown[]) => (call.filters.push([col, vals]), b),
+        gte: () => b,
+        eq: () => b,
         order: () => b,
         range: async () => result(),
         then: (resolve: (v: unknown) => unknown) => Promise.resolve(result()).then(resolve),
@@ -56,7 +58,7 @@ function fakeClient() {
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => fakeClient() }));
 vi.mock("@/lib/auth", () => ({ getSessionUser: async () => ({ id: "u1" }) }));
 
-const { getMyReplays } = await import("@/app/my/_lib/queries");
+const { getMyReplays, getMyLiveCards } = await import("@/app/my/_lib/queries");
 
 const replay = (id: number, sessionId: number, sectionId: number, at: string) => ({
   id,
@@ -111,5 +113,24 @@ describe("다시보기 — DB 에서 내 반의 회차로 좁혀 읽는다 (2026
     const { rows } = await getMyReplays();
     expect(rows).toHaveLength(3);
     expect(h.calls.find((c) => c.table === "replays")?.filters).toEqual([]);
+  });
+});
+
+describe("불라방 링크도 DB 에서 내 반으로 좁혀 읽는다 (2026-12-28 — 다시보기와 같은 까닭)", () => {
+  it("상시 링크는 내 반 id 로, 회차 링크는 내 반의 오늘부터 회차 id 로만 묻는다", async () => {
+    await getMyLiveCards();
+    const standing = h.calls.filter((c) => c.table === "section_live_links");
+    const perSession = h.calls.filter((c) => c.table === "session_live_links");
+    expect(standing).toHaveLength(1);
+    expect(standing[0].filters).toEqual([["section_id", [11]]]);
+    expect(h.calls.find((c) => c.table === "session_dates")?.filters).toEqual([["section_id", [11]]]);
+    expect(perSession.length).toBeGreaterThan(0);
+    for (const c of perSession) expect(c.filters.some(([col]) => col === "session_date_id")).toBe(true);
+  });
+
+  it("배정이 없으면 링크 표를 읽지 않는다", async () => {
+    h.ids = [];
+    expect(await getMyLiveCards()).toEqual([]);
+    expect(h.calls.some((c) => c.table === "section_live_links" || c.table === "session_live_links")).toBe(false);
   });
 });

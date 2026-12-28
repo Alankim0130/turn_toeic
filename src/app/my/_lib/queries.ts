@@ -321,17 +321,36 @@ export async function getMyLiveCards(): Promise<MyLiveCard[]> {
   const today = now.date;
   // 링크는 **종강 전 반의 상시 링크 · 오늘부터의 회차 링크만** 읽는다 (2026-10-22 오류 점검) — 지난 회차 링크는 달마다 쌓이고(반 38개 × 회차 18)
   // 강사 · 관리자에게는 모든 반이 열려 있어 1,000줄(PostgREST 상한)을 넘으면 내 반의 오늘 링크가 조용히 빠질 수 있었다
-  const [{ data: ids, error: idsError }, { data: standing }, { data: perSession }, orders] = await Promise.all([
-    supabase.rpc("my_section_ids"),
-    supabase.from("section_live_links").select(`section_id, live_url, updated_at, section:class_sections!inner(${SECTION_COLS})`).gte("section.closes_at", today),
-    supabase
-      .from("session_live_links")
-      .select(`session_date_id, part, live_url, session:session_dates!inner(id, seq, date, section_id, section:class_sections(${SECTION_COLS}))`)
-      .gte("session.date", today),
-    getMyOrders(),
-  ]);
+  const [{ data: ids, error: idsError }, orders] = await Promise.all([supabase.rpc("my_section_ids"), getMyOrders()]);
   // **내 반만** — 링크 정책도 스태프에게 전부 열려 있다 (머리말). 조회가 실패하면 예전처럼 둔다
-  const mine = idsError || !ids ? null : new Set(ids);
+  const mine = idsError || !ids ? null : new Set<number>(ids);
+  if (mine && mine.size === 0) return [];
+  // **DB 에서 내 반으로 좁힌다** (2026-12-28 운영 — 다시보기가 같은 까닭으로 사라졌다, `getMyReplays`). 링크 표의 정책은 줄마다 권한 함수를 돌려,
+  // 표 전체를 읽고 화면에서 거르면 링크가 쌓일수록 느려지고 시간 초과면 빈 목록이 된다. 내 반 id · 내 반의 오늘부터 회차 id 로 묻는다
+  const standingCols = `section_id, live_url, updated_at, section:class_sections!inner(${SECTION_COLS})` as const;
+  const perSessionCols = `session_date_id, part, live_url, session:session_dates!inner(id, seq, date, section_id, section:class_sections(${SECTION_COLS}))` as const;
+  const readStanding = () => {
+    const q = supabase.from("section_live_links").select(standingCols).gte("section.closes_at", today);
+    return mine ? q.in("section_id", [...mine]) : q;
+  };
+  const readPerSession = async () => {
+    if (!mine) return (await supabase.from("session_live_links").select(perSessionCols).gte("session.date", today)).data;
+    const { data: upcomingIds } = await supabase.from("session_dates").select("id").in("section_id", [...mine]).gte("date", today);
+    const sessionIds = (upcomingIds ?? []).map((r) => r.id);
+    if (sessionIds.length === 0) return [];
+    const { rows } = await readAllIn(sessionIds, (chunk, from, to, count) =>
+      supabase
+        .from("session_live_links")
+        .select(perSessionCols, count ? { count: "exact" } : undefined)
+        .in("session_date_id", chunk)
+        // 기본 키가 (회차, 교시)다 — id 칸이 없다. 쪽을 나눠 읽으므로 줄마다 하나로 정해지게 둘 다 건다
+        .order("session_date_id")
+        .order("part")
+        .range(from, to),
+    );
+    return rows;
+  };
+  const [{ data: standing }, perSession] = await Promise.all([readStanding(), readPerSession()]);
   // 내 반의 종강일 뒤 회차 링크는 내 것이 아니다 — 2주완성은 앞 절반 마지막 날까지 (품은 850 반은 그 달 끝까지 링크가 있다)
   const ends = myTermEnds(orders);
   const untilOf = (termId: number) => ends.get(termId);
