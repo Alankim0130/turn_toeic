@@ -2,6 +2,7 @@ import { loadGated } from "@/components/student/StudentGate";
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { Alert } from "@/components/ui/Alert";
 import { ReplayCalendar, type ReplayMonth } from "@/components/my/ReplayCalendar";
 import { ReplayPeriod } from "@/components/my/ReplayPeriod";
 import { formatDate, todayKST } from "@/lib/utils";
@@ -27,7 +28,8 @@ export default async function ReplayPage() {
   // 수강생이 아니면 기능 대신 잠금 안내를 보여준다 — 잠금 판정과 데이터를 함께 받는다 (loadGated)
   const g = await loadGated("replay", () => Promise.all([getMyReplays(), getMySessions(), getMyAccessibleSections(), getMyOrders()]));
   if (g.locked) return g.locked;
-  const [rows, sessions, mySections, orders] = g.data;
+  // failed = 녹화본을 읽다 실패했다 (2026-12-28) — 빈 목록을 "아직 안 올라왔어요" 로 보이지 않고 다시 열어 보게 한다
+  const [{ rows, failed }, sessions, mySections, orders] = g.data;
   const today = todayKST();
 
   // 저녁 반 학생은 오전 짝 반의 다시보기를 본다 (화목금 인강 2026-09-18 · 월수금 현장 2026-09-23) — 내 반이 아닌 반의 녹화본이면 그렇게 적어 준다.
@@ -70,7 +72,13 @@ export default async function ReplayPage() {
     classDays.push({ date: s.date, track });
   }
 
-  if (replays.length === 0 && classDays.length === 0) {
+  const readFailed = failed ? (
+    <Alert kind="warning" title="녹화본을 불러오지 못했어요">
+      잠시 뒤 화면을 새로고침해 주세요. 올라온 녹화본이 사라진 것은 아니에요.
+    </Alert>
+  ) : null;
+
+  if (replays.length === 0 && classDays.length === 0 && !failed) {
     // 개강 전 배정이 있으면 개강일을 적어 준다 (2026-10-02 Alan — 숙제업로드·LC음원과 같은 안내)
     const { opensOn } = await getMyStudyEligibility(orders);
     const opens = [...opensOn.values()].sort()[0];
@@ -123,6 +131,8 @@ export default async function ReplayPage() {
   return (
     <div className="space-y-6">
       <PageHeader icon="replay" title="강의 다시보기" description="달력에서 수업일을 누르면 그 날 수업 녹화본을 볼 수 있어요." />
+
+      {readFailed}
 
       {/* 종강 D-day — 이 날까지 다시보기를 본다 (첫토익 `수강 종료` 띠 자리) */}
       <ReplayPeriod terms={terms} today={today} />

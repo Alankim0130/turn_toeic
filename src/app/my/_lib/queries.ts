@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { readAll } from "@/lib/read-all";
+import { readAll, readAllIn } from "@/lib/read-all";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionUser } from "@/lib/auth";
 import { sortByWay, todayKST } from "@/lib/utils";
@@ -436,23 +436,17 @@ async function getMyRecordedPairs(termIds: (number | null)[]) {
  */
 export async function getMyReplays() {
   const supabase = await createClient();
-  // 녹화본 · 내 반 id · 내 반을 **한꺼번에** 묻는다 (2026-10-09 화면 전환 속도 — 예전에는 녹화본 → 반 → 짝 → 묶음을 차례로 물어 서버를 다섯 번 다녀왔다)
-  const [{ data: rows }, { data: ids, error: idsError }, sections] = await Promise.all([
-    supabase
-      .from("replays")
-      .select(
-        `id, video_url, published_at, part,
-         session:session_dates(id, seq, date, start_time, end_time, section:class_sections(${SECTION_COLS}))`,
-      )
-      .order("published_at", { ascending: false }),
-    supabase.rpc("my_section_ids"),
-    getMyAccessibleSections(),
-  ]);
-  const replays = rows ?? [];
-  // 조회가 실패하면 좁히지 않는다 — 근거 없이 지우면 진짜 학생의 녹화본이 사라진다 (RLS 는 그대로 막고 있다)
-  if (idsError || !ids) return replays;
-  if (ids.length === 0) return [];
-  if (sections.length === 0) return replays; // 반을 못 읽었다 — 오전 짝을 알 수 없으니 좁히지 않는다
+  const cols = `id, video_url, published_at, part,
+         session:session_dates(id, seq, date, start_time, end_time, section:class_sections(${SECTION_COLS}))` as const;
+  // 내 반을 못 정하면 예전처럼 RLS 가 주는 대로 읽는다 — 근거 없이 지우면 진짜 학생의 녹화본이 사라진다 (RLS 는 그대로 막고 있다)
+  const unnarrowed = async () => {
+    const { data, error } = await supabase.from("replays").select(cols).order("published_at", { ascending: false });
+    return { rows: data ?? [], failed: !!error };
+  };
+  const [{ data: ids, error: idsError }, sections] = await Promise.all([supabase.rpc("my_section_ids"), getMyAccessibleSections()]);
+  if (idsError || !ids) return unnarrowed();
+  if (ids.length === 0) return { rows: [] as Awaited<ReturnType<typeof unnarrowed>>["rows"], failed: false };
+  if (sections.length === 0) return unnarrowed(); // 반을 못 읽었다 — 오전 짝을 알 수 없으니 좁히지 않는다
 
   const allowed = new Set<number>(ids);
   // 오전 짝과 묶음 관계도 함께 묻는다 — 짝이 없는 학생(오전 반)에게는 묶음 조회가 남지만, 짝을 받은 뒤 차례로 묻는 것보다 빠르다
@@ -464,12 +458,39 @@ export async function getMyReplays() {
     for (const inner of includes.get(src) ?? []) allowed.add(inner);
   }
 
-  return replays.filter((r) => {
-    const id = r.session?.section?.id;
-    return typeof id === "number" && allowed.has(id);
-  });
+  // **DB 에서 좁힌다** (2026-12-28 운영 — 12월 다시보기가 오후 4시부터 보였다 안 보였다 하다 통째로 사라졌다).
+  // 예전에는 녹화본 표 전체(9월부터 모든 반)를 읽어 화면에서 걸렀다 — 정책이 줄마다 권한 함수를 돌려 녹화본이 쌓일수록 느려졌고,
+  // 시간 초과로 실패하면 빈 목록이 되어 "이 날 녹화본이 아직 올라오지 않았어요" 로 보였다.
+  // 이제 내 반의 회차 → 그 회차의 녹화본만 묻는다 (`session_date_id` 로 거르면 색인을 타고, 정책은 내 녹화본 몇 줄에만 돈다)
+  const sessions = await readAllIn([...allowed], (chunk, from, to, count) =>
+    supabase
+      .from("session_dates")
+      .select("id", count ? { count: "exact" } : undefined)
+      .in("section_id", chunk)
+      .order("id")
+      .range(from, to),
+  );
+  if (!sessions.ok) return { rows: [] as Awaited<ReturnType<typeof unnarrowed>>["rows"], failed: true };
+  if (sessions.rows.length === 0) return { rows: [] as Awaited<ReturnType<typeof unnarrowed>>["rows"], failed: false };
+  const found = await readAllIn(
+    sessions.rows.map((r) => r.id),
+    (chunk, from, to, count) =>
+      supabase
+        .from("replays")
+        .select(cols, count ? { count: "exact" } : undefined)
+        .in("session_date_id", chunk)
+        .order("id")
+        .range(from, to),
+  );
+  const rows = found.rows
+    .filter((r) => {
+      const id = r.session?.section?.id;
+      return typeof id === "number" && allowed.has(id);
+    })
+    .sort((a, b) => (b.published_at ?? "").localeCompare(a.published_at ?? ""));
+  return { rows, failed: !found.ok };
 }
-export type MyReplay = Awaited<ReturnType<typeof getMyReplays>>[number];
+export type MyReplay = Awaited<ReturnType<typeof getMyReplays>>["rows"][number];
 
 
 export async function getMyTextbookOrders() {
