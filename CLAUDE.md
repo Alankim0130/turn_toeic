@@ -106,6 +106,7 @@
 - 파일을 올린 뒤 등록하는 화면은 **등록을 보낸 뒤(`sent`) 끊기면 지우지 않는다**. 서버는 저장 단계를 넘긴 뒤 실패하면 `filesSaved` 를 돌려준다.
 - **지우기 전에 남은 것을 세는 조회가 실패하면 지우지 않는다. UPDATE · DELETE 는 바뀐 줄을 센다**(RLS 는 오류 없이 0줄). **읽기 오류를 빈 목록으로 판정하지 않는다.**
 - 1,000줄을 넘을 수 있는 조회는 `readAll`, id 목록을 싣는 조회는 `readAllIn` (`src/lib/read-all.ts`).
+- **`/my` 에서 쌓이는 표(녹화본 · 링크 · 회차)는 표 전체를 읽고 화면에서 거르지 말고 DB 에서 내 반 · 내 회차 id 로 묻는다** — 정책이 줄마다 권한 함수를 돌려 쌓일수록 시간 초과가 나고, 실패가 빈 목록으로 보였다 (2026-12-28 다시보기 장애, `speed.md`).
 - PDF · Word 받기 버튼은 `FileDownloadButton`, 파일 라우트의 글 오류에는 `x-file-message: 1` (`file-download.test.ts`).
 - 새 로그아웃 폼에는 `PushLogoutField`. 시간대가 있는 반을 넣는 길은 `public.open_month_sections` 만 (`month-open.test.ts`).
 - 학생 알림함에 새 종류를 더하면 DB check(`student_messages_kind_check`)와 알림함 버튼을 함께. 학생 휴대폰 푸시 종류(`live_start` · `homework_missing`)를 늘리려면 Alan 에게 묻는다.
