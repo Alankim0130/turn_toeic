@@ -144,7 +144,7 @@
   2. Authentication → Sign In / Providers — Email(확인 메일 켬), Google(클라이언트 ID), Kakao(REST API 키). 비밀번호 8자 이상 · 유출 비밀번호 차단.
   3. SMTP 는 아직 안 붙여 두었다 (운영 ‘아직 안 끝난 일’ 1번).
 - [ ] **3-5 DB 안의 자동 작업이 살아 있는지 본다** (넘길 것은 없다)
-  1. Integrations → Cron → Jobs 에 9개: `daily-status-transition` · `promote-live-replays` · `notify-live-class-start` · `naver-booking-sync` · `live-detect` · `student-push-retry` · `homework-missing-auto` · `month-auto-open` · `cron-history-cleanup` (하는 일은 부록 표).
+  1. Integrations → Cron → Jobs 에 10개: `daily-status-transition` · `promote-live-replays` · `notify-live-class-start` · `naver-booking-sync` · `live-detect` · `student-push-retry` · `homework-missing-auto` · `month-auto-open` · `cron-history-cleanup` · `prune-old-replays` (하는 일은 부록 표).
   2. Integrations → Vault 에 `app_cron_secret` 하나 — DB가 우리 사이트를 부를 때 붙이는 비밀이고, DB 안에서 만든 값이라 건네줄 것이 없다.
   3. SQL Editor 에서 `select value from private.app_config where key = 'site_url';` → `https://winnertoeic.com` 이면 된다. 도메인을 바꿀 때만 고친다.
   4. Storage 에 비공개 저장소 11곳: `receipts` · `homework` · `lc-audio` · `lc-textbooks` · `study-materials` · `study-checkins` · `avatars` · `class-materials` · `class-notices` · `staff-board`(직원 게시판의 사진 · 첨부 파일 — 강사 · 관리자 · 조교만 본다) · `textbook-transfers`(교재주문의 이체 화면 캡처 — 본인 · 조교 · 강사 · 관리자, 2026-11-04).
@@ -457,7 +457,7 @@ Vercel 에는 배포 · 환경변수 14개 · 자동 작업 3개 · 도메인 `w
 
 개발용 세 개(`SUPABASE_PROJECT_REF` · `SUPABASE_DB_PASSWORD` · `SUPABASE_ACCESS_TOKEN`)는 Vercel 에 없어도 된다. 그 밖의 비밀은 Supabase 설정(구글 · 카카오 로그인 키)과 DB 안(`app_cron_secret`)에 있다.
 
-### 저절로 도는 작업 12개
+### 저절로 도는 작업 14개
 
 | 이름 | 어디 | 언제 (한국 시간) | 하는 일 |
 | --- | --- | --- | --- |
@@ -470,6 +470,7 @@ Vercel 에는 배포 · 환경변수 14개 · 자동 작업 3개 · 도메인 `w
 | `homework-missing-auto` | Supabase → 사이트 | 5분마다 (쌤이 켜 둔 시각이 지났고 그날 아직 안 보냈을 때만 실제로 부른다) | 숙제 미제출 자동 알림 — 그날 기한이 지난 숙제를 안 낸 학생에게 하루 한 번. 켜기 · 시각은 숙제 미제출 알림 화면 맨 위 (처음엔 꺼져 있다) |
 | `month-auto-open` | Supabase → 사이트 | 10분마다 (달력을 저장했는데 반이 하나도 없는 평달이 있을 때만 실제로 부른다) | 평달 시간표 · 반 자동 세팅 — 그 달 시간표를 앞 달에서 만들고 강좌마다 모든 반을 연 뒤 받아 둔 수강증을 배정한다. 방학달(1 · 2 · 7 · 8월)은 하지 않는다 |
 | `cron-history-cleanup` | Supabase | 매일 03:40 | 자동 작업 기록을 7일치만 남긴다 |
+| `prune-old-replays` | Supabase | 매일 04:20 | 수업일이 두 달 지난 회차의 다시보기 · 불라방 링크를 지운다 (영상은 유튜브에 그대로 있다, 2026-12-29) |
 | `daily-digest` | Vercel | 매일 21:00 | 관리자 하루 요약 알림 (개강 7일 전부터 비대면 스터디를 안 열었으면 그 알림이 제목) |
 | `purge-receipts` | Vercel | 매일 03:20 | 판정 뒤 2개월 지난 수강증 원본을 지운다 |
 | `purge-student-files` | Vercel | 매일 03:30 | 올린 지 30일 지난 숙제 사진 · 음성과 비대면 인증 사진을 지운다 (제출 · 점검 기록은 남는다). 90일 지난 수업 도우미 대화 기록도 지운다 |
