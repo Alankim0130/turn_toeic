@@ -11,7 +11,8 @@ import { todayKST } from "@/lib/utils";
 import { resolveEnrollChoice, type EnrollSection } from "@/lib/enroll-options";
 import { readMyOpenEnrollSections } from "../_lib/queries";
 import { fetchTwoWeekSlots } from "@/lib/open-sections";
-import { parseReceipt, readEnoughFor, receiptHasName, receiptStudentName, type ParsedReceipt } from "@/lib/receipt";
+import { parseReceipt, readEnoughFor, receiptCourseMonth, receiptHasName, receiptStudentName, type ParsedReceipt } from "@/lib/receipt";
+import { hasMonth, prevMonthToAsk } from "@/lib/prev-month-receipt";
 import { nameMismatchOf, type NameMismatch } from "@/lib/name-mismatch";
 import { readReceiptText, tesseractOcr } from "@/lib/ocr";
 import { matchSections, twoWeekSpots } from "@/lib/match-sections";
@@ -39,7 +40,8 @@ export type SubmitVerificationResult =
       preliminary?: boolean;
       ocrNote?: string;
       assigned?: string[];
-      held?: { month: number; note: string };
+      /** askMonth = 앞 달 배정도 확인 중인 앞 달 수강증도 없다 — "N월 수강증을 올려 주세요" (2026-12-29 Alan, 동시등록 학생이 2월 수강증만 올린 때) */
+      held?: { month: number; note: string; askMonth?: number };
       /** 수강증 `수강생` 칸의 이름이 가입 실명과 다르다 — 화면이 팝업으로 알린다 (2026-09-30 Alan). 이름을 또렷이 읽었을 때만 */
       nameMismatch?: NameMismatch;
       /** 이미 승인된 수강증을 또 올렸다 — 접수하지 않고 닫았다 (2026-10-02 Alan) */
@@ -238,6 +240,22 @@ async function approveNow(
   };
 }
 
+/**
+ * 이 학생에게 그 달 배정이나 확인 중인 그 달 수강증이 있나 (`prev-month-receipt.ts`). **읽지 못하면 있다고 본다** — 안내를 띄우지 않을 뿐이다
+ */
+async function hasMonthOf(admin: Admin, userId: string, month: number): Promise<boolean> {
+  const [{ data: enrollments, error: enrollError }, { data: pending, error: pendingError }] = await Promise.all([
+    admin
+      .from("enrollments")
+      .select("section:class_sections!enrollments_section_id_fkey(term:terms(month)), order:enrollment_orders!enrollments_order_id_fkey(status)")
+      .eq("student_id", userId)
+      .eq("status", "active"),
+    admin.from("enrollment_verifications").select("parsed, candidates").eq("user_id", userId).is("result", null),
+  ]);
+  if (enrollError || pendingError) return true;
+  return hasMonth(month, enrollments ?? [], pending ?? []);
+}
+
 /** 올라온 수강증 한 장 → 위조 신호 검사 입력 (`receiptFlags`, 한곳에서 잰다 — `src/lib/verify-flags.ts`) */
 function flagInput(userId: string, read: ReadReceipt, sectionIds: readonly number[]): FlagInput {
   const parsed = read.ok ? read.parsed : null;
@@ -402,8 +420,11 @@ export async function submitVerification(input: { filePath: string }): Promise<S
 
   // 받아 둔 예비 접수 — 스태프에게 지금 알리지 않는다 (배정할 반이 아직 없다). 반이 열려 다시 맞출 때 한 번에 알린다
   if (held != null && decision.kind === "upcoming") {
+    // 동시등록 학생이 그다음 달(2월) 수강증만 올렸다 — 2월 것은 받아 두고, 1월 반도 1월 수강증도 없으면 1월 수강증을 올려 달라고 한다 (2026-12-29 Alan)
+    const prev = prevMonthToAsk(held, todayKST());
+    const askMonth = prev != null && !(await hasMonthOf(admin, user.id, prev)) ? prev : null;
     done();
-    return { ok: true, held: { month: held, note: decision.note }, nameMismatch };
+    return { ok: true, held: { month: held, note: decision.note, ...(askMonth != null ? { askMonth } : {}) }, nameMismatch };
   }
 
   notifyNew(admin, user.id, false);
@@ -548,5 +569,16 @@ export async function submitManualVerification(input: {
 
   notifyNew(admin, user.id, true);
   done();
-  return { ok: true, nameMismatch: read ? nameMismatchOf(read.nameMatches, receiptStudentName(read.parsed.text), profile?.name) : undefined };
+  // 고른 반과 다른 달 수강증 — 동시등록 학생이 1월 반을 고르고 2월 수강증을 올린 때 (2026-12-29 Alan "1월달 수강증을 올려주세요")
+  const receiptMonth = read ? receiptCourseMonth(read.parsed) : null;
+  const chosenMonth = Number(String(input.term).split("-")[1]) || null;
+  const otherMonth =
+    receiptMonth != null && chosenMonth != null && receiptMonth !== chosenMonth
+      ? `올리신 수강증은 ${receiptMonth}월 과정이에요. ${chosenMonth}월 반은 ${chosenMonth}월 수강증을 올려 주세요.`
+      : undefined;
+  return {
+    ok: true,
+    ...(otherMonth ? { ocrNote: otherMonth } : {}),
+    nameMismatch: read ? nameMismatchOf(read.nameMatches, receiptStudentName(read.parsed.text), profile?.name) : undefined,
+  };
 }

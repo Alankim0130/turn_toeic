@@ -124,7 +124,7 @@ export function VerifyForm({
   /** 자동으로 못 읽어 강사 검토로 갔을 때의 한 줄 (서버가 준다) */
   const [ocrNote, setOcrNote] = useState<string | null>(null);
   /** 다음 달 수강증을 받아 뒀다 (2026-09-22) — 그 달 반이 열리면 저절로 배정된다 */
-  const [held, setHeld] = useState<{ month: number; note: string } | null>(null);
+  const [held, setHeld] = useState<{ month: number; note: string; askMonth?: number } | null>(null);
   /** 수강증 이름 ≠ 가입 실명 (2026-09-30 Alan — "수강증의 이름과 일치해서 넣어주세요") — 팝업과 접수 안내에 함께 적는다 */
   const [nameMismatch, setNameMismatch] = useState<NameMismatch | null>(null);
   /** 불라방으로 등업됐다 — 내 반 교재비 안내 (2026-10-02 Alan). 팝업과 그 아래 안내에 함께 보인다 */
@@ -491,6 +491,17 @@ export function VerifyForm({
     return wrap(
       <>
         {resultPopup}
+        {/* 동시등록 학생이 그다음 달 수강증만 올렸다 — 앞 달 반도 앞 달 수강증도 없다 (2026-12-29 Alan "1월달 수강증을 올려주세요") */}
+        {held.askMonth != null && (
+          <Alert kind="warning" title={`${held.askMonth}월 수강증을 올려 주세요`}>
+            올리신 수강증은 {held.month}월 과정이에요. {held.askMonth}월 수업을 들으시려면 {held.askMonth}월 수강증을 따로 올려 주세요.
+            <span className="mt-3 block">
+              <button type="button" onClick={reupload} className="btn-primary w-full sm:w-auto">
+                {held.askMonth}월 수강증 올리기
+              </button>
+            </span>
+          </Alert>
+        )}
         <Alert kind="success" title={`${held.month}월 수강증을 받아 뒀어요`}>
           {held.note}
         </Alert>
