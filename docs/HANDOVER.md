@@ -142,7 +142,7 @@
 - [ ] **3-4 로그인 설정을 화면 캡처로 남긴다** (나중에 비교용 — 고치지 않는다)
   1. Authentication → URL Configuration — Site URL `https://winnertoeic.com`, Redirect URLs 에 `https://winnertoeic.com/**` · `http://localhost:3000/**` · Vercel 미리보기 주소.
   2. Authentication → Sign In / Providers — Email(확인 메일 켬), Google(클라이언트 ID), Kakao(REST API 키). 비밀번호 8자 이상 · 유출 비밀번호 차단.
-  3. SMTP 는 아직 안 붙여 두었다 (운영 ‘아직 안 끝난 일’ 1번).
+  3. SMTP 는 아직 안 붙여 두었다 — 그래서 **이메일 가입은 뺐다** (2026-12-29, 가입은 카카오 · 구글만. 운영 ‘아직 안 끝난 일’ 1번).
 - [ ] **3-5 DB 안의 자동 작업이 살아 있는지 본다** (넘길 것은 없다)
   1. Integrations → Cron → Jobs 에 10개: `daily-status-transition` · `promote-live-replays` · `notify-live-class-start` · `naver-booking-sync` · `live-detect` · `student-push-retry` · `homework-missing-auto` · `month-auto-open` · `cron-history-cleanup` · `prune-old-replays` (하는 일은 부록 표).
   2. Integrations → Vault 에 `app_cron_secret` 하나 — DB가 우리 사이트를 부를 때 붙이는 비밀이고, DB 안에서 만든 값이라 건네줄 것이 없다.
@@ -307,7 +307,7 @@ Vercel 에는 배포 · 환경변수 14개 · 자동 작업 3개 · 도메인 `w
 - [ ] **9-2 로그인 세 가지**
   1. 시크릿 창에서 `Google 계정으로 계속하기` → 들어가진다.
   2. `카카오 로그인` → 들어가진다.
-  3. 새 이메일로 회원가입 → 확인 메일이 온다. 안 오면 SMTP 문제다 (운영 ‘아직 안 끝난 일’ 1번).
+  3. 예전에 이메일로 가입한 계정(또는 강사 계정)으로 이메일 로그인 → 들어가진다. 새 이메일 가입은 2026-12-29 에 뺐다 (운영 ‘아직 안 끝난 일’ 1번).
 - [ ] **9-3 관리자 화면과 파일**
   1. 대시보드 → 학생명단에서 학생 한 명을 연다.
   2. 등업 로그에서 수강증 하나를 열어 그림이 보인다 (파일 저장소가 살아 있다. 2개월 지난 것은 원래 지워져 있다).
@@ -416,12 +416,12 @@ Vercel 에는 배포 · 환경변수 14개 · 자동 작업 3개 · 도메인 `w
 | 네이버 예약 알림이 안 온다 | 대시보드 네이버 위젯 `마지막 확인` · SQL `select status_code, left(content, 200), created from net._http_response order by created desc limit 10;` |
 | 불라방 링크가 저절로 안 들어간다 | `유튜브 자동 연결` 화면의 강사 연결 상태 · 그 반의 담당 강사 · 방송 시작 시각(수업 시작 ±10분) |
 | 수강증이 전부 검토 대기로 쌓인다 | 등업 로그 맨 위 긴급 스위치 · YBM 앱 화면 디자인이 바뀌었는지(수강증 칸 이름을 못 읽으면 자동 승인이 멈춘다) · 다음 달 수강증이면 그 달 반을 열었는지 |
-| 가입 확인 메일이 안 온다 | SMTP (아래 1번) |
+| 이메일로 가입하는 곳이 없다 | 2026-12-29 에 뺐다 — 가입은 카카오 · 구글만 (아래 1번) |
 | 랜딩 후기 숫자가 안 바뀐다 | YBM 페이지가 바뀜 — 개발자에게 판독 규칙 수정 |
 
 ### 아직 안 끝난 일 — 알런이 떠나기 전에 해 두면 좋다
 
-1. **SMTP — 출시를 막는 유일한 필수 항목.** Supabase 기본 메일은 시간당 몇 통에서 막혀, 방학에 학생이 몰리면 확인 메일이 조용히 실패한다. Resend 같은 외부 SMTP 를 Supabase → Authentication 의 SMTP 설정에 넣는다.
+1. **SMTP — 이메일 가입을 다시 열려면 먼저.** Supabase 기본 메일은 시간당 몇 통에서 막혀, 방학에 학생이 몰리면 확인 메일이 조용히 실패한다. 그래서 2026-12-29 에 **이메일 가입을 뺐다**(가입은 카카오 · 구글만 — 출시는 막지 않는다). 다시 열려면 Resend 같은 외부 SMTP 를 Supabase → Authentication 의 SMTP 설정에 넣은 뒤 개발자가 가입 폼을 되살린다.
 2. 개인정보처리방침의 책임자 (1-3).
 3. 선택 — 가입 · 로그인 봇 막기(CAPTCHA) 또는 IP 속도 제한. 학원 와이파이는 한 IP 로 보여 숫자를 넉넉히 잡는다.
 4. 정하지 않은 규칙 — 편성을 고쳤을 때의 녹화본 · YBM 후기 자동 수집 · 비대면 미인증 제재 · 등록생 명단 대조. `CLAUDE.md` 맨 아래 ‘미확정’에 있고, 정하기 전에는 만들지 않는다.

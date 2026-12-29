@@ -2,7 +2,6 @@
 
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
-import { isAuthWeakPasswordError } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { COMPLETE_PROFILE_PATH, isAdmin } from "@/lib/auth";
@@ -10,7 +9,6 @@ import { CREW_ALERT_KINDS } from "@/lib/push";
 import { deleteSubscription } from "@/lib/push-subscription";
 import { getSocialLogins } from "@/lib/auth-providers";
 import { isSocialProvider } from "@/lib/social";
-import { site } from "@/lib/site";
 import { safeNextPath } from "@/lib/safe-next";
 
 export type AuthState = { error?: string; message?: string; values?: Record<string, string> };
@@ -95,53 +93,9 @@ function validateProfileValues(values: ReturnType<typeof readProfileValues>) {
   return undefined;
 }
 
-export async function signUp(_prev: AuthState, formData: FormData): Promise<AuthState> {
-  const values = { ...readProfileValues(formData), email: String(formData.get("email") ?? "").trim().toLowerCase() };
-  const password = String(formData.get("password") ?? "");
-
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email)) return { error: "이메일 형식을 확인해 주세요.", values };
-  if (password.length < 8) return { error: "비밀번호는 8자 이상이어야 합니다.", values };
-  const invalid = validateProfileValues(values);
-  if (invalid) return { error: invalid, values };
-
-  const supabase = await createClient();
-  const { data, error } = await supabase.auth.signUp({
-    email: values.email,
-    password,
-    options: {
-      emailRedirectTo: `${site.url}/auth/callback?next=/my`,
-      data: {
-        name: values.name,
-        phone: values.phone,
-        university: values.university || null,
-        department: values.department || null,
-        gender: values.gender,
-      },
-    },
-  });
-
-  if (error) {
-    const msg =
-      error.code === "user_already_exists" || /already/i.test(error.message)
-        ? "이미 가입된 이메일입니다. 로그인해 주세요."
-        : isAuthWeakPasswordError(error) && error.reasons.includes("pwned")
-          ? "이 비밀번호는 다른 곳에서 유출된 적이 있어 쓸 수 없어요. 다른 비밀번호를 사용해 주세요."
-          : error.code === "weak_password"
-            ? "더 안전한 비밀번호를 사용해 주세요."
-            : "가입 처리 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요.";
-    return { error: msg, values };
-  }
-
-  // 이메일 인증이 꺼져 있으면 세션이 바로 생긴다
-  if (data.session) {
-    revalidatePath("/", "layout");
-    redirect("/my?welcome=1");
-  }
-
-  return {
-    message: `${values.email} 로 인증 메일을 보냈어요. 메일의 링크를 누르면 가입이 완료됩니다.`,
-  };
-}
+// 이메일 가입(`signUp`)은 2026-12-29 에 뺐다 (Alan "그럼 이메일 가입은 일단 없애자") — 기본 메일러가 시간당 몇 통이라 1월 등록에 학생이 몰리면
+// 인증 메일이 못 가 가입을 못 끝낸다 (`docs/rules/security.md` SMTP). 가입은 카카오 · 구글만. 다시 열려면 SMTP 를 먼저 붙이고 git 기록의 예전 함수 · 폼을 되살린다.
+// 이미 이메일로 가입한 계정과 강사 · 관리자 계정의 이메일 로그인(`signIn`)은 그대로다.
 
 /**
  * 가입 정보 입력 (구글로 들어온 회원). 세션으로 public.complete_profile() 을 부른다 —

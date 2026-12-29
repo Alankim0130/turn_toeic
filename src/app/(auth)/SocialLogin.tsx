@@ -35,6 +35,7 @@ const BUTTONS: Record<SocialProvider, { mark: React.ReactNode; login: string; si
  * 서버 액션 `signInWithSocial` 이 그 회사 로그인 화면으로 보내고, 돌아오면 /auth/callback 이 받는다.
  */
 export function SocialLogin({ enabled, next, mode }: { enabled: SocialLogins; next?: string; mode: "login" | "signup" }) {
+  // 가입 화면에는 이메일 폼이 없다 (2026-12-29 이메일 가입을 뺐다) — "또는 이메일로" 줄은 로그인 화면에만
   const shown = SOCIAL_PROVIDERS.filter((p) => enabled[p]);
   if (shown.length === 0) return null;
 
@@ -53,7 +54,7 @@ export function SocialLogin({ enabled, next, mode }: { enabled: SocialLogins; ne
         ))}
       </div>
       {mode === "signup" && <p className="mt-2 text-center text-xs text-mist">간편 가입은 실명과 연락처만 추가로 적어요.</p>}
-      <OrDivider>{mode === "signup" ? "또는 이메일로 가입" : "또는 이메일로"}</OrDivider>
+      {mode === "login" && <OrDivider>또는 이메일로</OrDivider>}
     </>
   );
 }
