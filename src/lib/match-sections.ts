@@ -133,12 +133,14 @@ export function matchSections(
   // (2026-12-08 1월 등록 준비 점검 — 합반 실물 수강증을 아직 못 봐 자동 대조에 넣지 않았다, `d1-section-access.md` 합반 속성반).
   // 다른 짝(650 + 850 처럼 겹치는 반을 함께 듣는 속성반)은 예전처럼 막지 않는다
   // 레벨 칸이 하나만 읽혀도 원문에 `650+750` 이 있으면 같다 (2026-12-11 1월 등록 점검 — `650+750 목표` 는 750 만, 과정명 줄의 650+750 은 칸에 밀려 안 읽혔다)
-  if ((parsed.program === "sparta" && parsed.levels.includes(650) && parsed.levels.includes(750)) || parsed.comboChain) {
+  // 2026-12-29 — 실물 합반 수강증(`프리미어반 (650+750)`)을 받아 `650+750` 표기는 합반(program combo)으로 읽고 **합반 반에 대조한다**.
+  // 표기 없이 스파르타 수강증에 650 · 750 이 함께 읽힌 것만 여전히 사람이 본다 (합반을 잘못 읽었을 수 있다)
+  if (parsed.program === "sparta" && parsed.levels.includes(650) && parsed.levels.includes(750)) {
     return { result: { kind: "ambiguous", reason: `속성반 수강증에 650 · 750 이 함께 있어요 — 650+750 합반이면 합반 반을 골라 주세요` }, log };
   }
 
   if (byKey.length === 0) {
-    const programName = parsed.program === "sparta" ? "프리미어반" : parsed.program === "twoweek" ? "2주완성" : "";
+    const programName = parsed.program === "sparta" ? "프리미어반" : parsed.program === "combo" ? "합반 속성반" : parsed.program === "twoweek" ? "2주완성" : "";
     return { result: { kind: "none", reason: `${parsed.level} ${programName} ${parsed.time.timeBlock} 에 열린 반이 없어요`.replace(/\s+/g, " ") }, log };
   }
   if (terms.length === 0) {

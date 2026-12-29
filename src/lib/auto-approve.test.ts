@@ -20,7 +20,10 @@ describe("자동 승인 조건 — 수강증을 올린 자리와 예비 접수 �
     expect(autoApproveBlockers({ ...ok, nameMatches: false })).toEqual(["name"]);
     expect(autoApproveBlockers({ ...ok, nameMatches: null })).toEqual(["name"]);
     expect(autoApproveBlockers({ ...ok, parsed: { ...ok.parsed, brandExact: false } })).toEqual(["brand_word"]);
-    expect(autoApproveBlockers({ ...ok, parsed: { ...ok.parsed, modeEvidence: "live" } })).toEqual(["mode"]);
+    // 강의실 칸은 2026-12-29 부터 막지 않는다 (Alan "강의실 조건은 빼줘" — 1월 현장 수강증의 강의실이 `별도공지`)
+    expect(autoApproveBlockers({ ...ok, parsed: { ...ok.parsed, modeEvidence: "live" } })).toEqual([]);
+    expect(autoApproveBlockers({ ...ok, parsed: { ...ok.parsed, modeEvidence: null } })).toEqual([]);
+    expect(autoApproveBlockers({ ...ok, parsed: { ...ok.parsed, modeEvidence: "tba" } })).toEqual([]);
     expect(autoApproveBlockers({ ...ok, flags: { ...quiet, alreadyEnrolled: [12] } })).toEqual(["already_enrolled"]);
     expect(autoApproveBlockers({ ...ok, flags: { ...quiet, decidedBefore: "rejected" } })).toEqual(["decided_before"]);
     expect(autoApproveBlockers({ ...ok, flags: { ...quiet, sameCapture: true, duplicateImage: true } })).toEqual(["duplicate_image", "same_capture"]);
@@ -44,8 +47,8 @@ describe("자동 승인 조건 — 수강증을 올린 자리와 예비 접수 �
   });
 
   it("저장해 둔 예전 판독 결과에 칸이 없으면 막는 쪽으로 읽는다", () => {
-    expect(autoApproveBlockers({ ...ok, parsed: { gates: { academy: true, brand: true } } })).toEqual(["brand_word", "card", "mode"]);
-    expect(autoApproveBlockers({ ...ok, parsed: {}, nameMatches: undefined })).toEqual(["gate", "brand_word", "card", "name", "mode"]);
+    expect(autoApproveBlockers({ ...ok, parsed: { gates: { academy: true, brand: true } } })).toEqual(["brand_word", "card"]);
+    expect(autoApproveBlockers({ ...ok, parsed: {}, nameMatches: undefined })).toEqual(["gate", "brand_word", "card", "name"]);
   });
 });
 
@@ -58,7 +61,8 @@ describe("막은 까닭의 이름", () => {
     // two_week · palette 는 옛 기록의 까닭이라 지금은 붙지 않는다 — 그 기록을 읽을 이름표만 둔다 (palette 는 2026-10-06 에 뺀 검사)
     // choice_differs 는 수동 등업신청에서만 붙는다 (2026-12-22)
     const manual = manualAutoApproveBlockers({ parsed: {}, nameMatches: false, matchedIds: [1], chosenIds: [2], flags });
-    const all = new Set<AutoApproveBlocker>([...unmatched, ...unclear, ...manual, "two_week", "palette"]);
+    // mode 도 옛 기록의 까닭이다 (2026-12-29 에 뺀 강의실 조건)
+    const all = new Set<AutoApproveBlocker>([...unmatched, ...unclear, ...manual, "two_week", "palette", "mode"]);
     expect([...all].sort()).toEqual(Object.keys(BLOCKER_LABEL).sort());
     for (const b of all) expect(BLOCKER_LABEL[b]?.length, b).toBeGreaterThan(0);
   });

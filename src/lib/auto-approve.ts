@@ -22,7 +22,7 @@ export type AutoApproveBlocker =
   | "card"
   /** `수강생` 칸 이름 ≠ 가입 실명 (G3) */
   | "name"
-  /** 수강 방식을 강의실 칸에서 읽지 못했다 — 기본값(현장)·칸 밖 글자로 정한 것은 짐작이다 */
+  /** (옛 기록용) 수강 방식을 강의실 칸에서 읽지 못했다 — 2026-12-29 에 이 조건을 뺐다 (Alan "강의실 조건은 빼줘"). 옛 기록의 까닭을 읽으려고 이름만 둔다 */
   | "mode"
   | "duplicate_image"
   | "stale_capture"
@@ -68,6 +68,7 @@ export type AutoApproveFlags = {
 export type AutoApproveInput = {
   /** 저장해 둔 판독 결과에서도 부른다 — 예전 기록에 칸이 없으면 **막는 쪽**으로 읽는다 */
   parsed: Partial<Pick<ParsedReceipt, "gates" | "brandExact" | "card" | "modeEvidence">>;
+  // modeEvidence 는 더 보지 않는다 (2026-12-29) — 부르는 쪽 모양을 그대로 두려고 칸만 남긴다
   nameMatches: boolean | null | undefined;
   flags: AutoApproveFlags;
   /** 반 대조가 딱 맞았나 */
@@ -87,7 +88,8 @@ export function autoApproveBlockers({ parsed, nameMatches, flags, matched, perio
   if (parsed.brandExact !== true) out.push("brand_word");
   if (parsed.card !== true) out.push("card");
   if (nameMatches !== true) out.push("name");
-  if (parsed.modeEvidence !== "online" && parsed.modeEvidence !== "room") out.push("mode");
+  // 강의실 칸(온라인 강의 · 호실)은 2026-12-29 부터 자동 등업을 막지 않는다 (Alan "강의실은 등급설정하는데 영향을 안미치잖아. 강의실 조건은 빼줘" —
+  // 1월 현장 수강증의 강의실이 `별도공지` 라 다 검토로 갔다). 수강 방식은 여전히 강의실 칸 · 라이브방송 글자로 정하고, 못 읽으면 현장이다
   if (flags.duplicateImage) out.push("duplicate_image");
   if (flags.staleCapture) out.push("stale_capture");
   if (flags.sameCapture) out.push("same_capture");

@@ -87,9 +87,9 @@ describe("planRenameRecheck", () => {
     expect(planRenameRecheck(start, "김민서")).toEqual({ kind: "approve", sectionIds: [101, 102], mode: "onsite" });
   });
 
-  it("수강 방식을 못 읽은 기록은 승인하지 않는다", () => {
+  it("강의실 칸을 못 읽었어도 승인한다 — 2026-12-29 부터 강의실은 자동 등업 조건이 아니다 (Alan \"강의실 조건은 빼줘\")", () => {
     const row = good();
     row.parsed = { ...row.parsed, modeEvidence: null };
-    expect(planRenameRecheck(row, "김민서")).toEqual({ kind: "review", blockers: ["mode"] });
+    expect(planRenameRecheck(row, "김민서")).toEqual({ kind: "approve", sectionIds: [101, 102], mode: "onsite" });
   });
 });

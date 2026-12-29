@@ -1,7 +1,6 @@
 import type { EnrollSection } from "./enroll-options";
 import type { MatchInput } from "./match-sections";
 import type { ParsedReceipt } from "./receipt";
-import { isSpartaProgram } from "./timetable";
 
 /**
  * 받아 둔 예비 접수(다음 달 수강증 — `decideVerification` 의 `upcoming`)를 **다시 맞출 때가 됐나** (2026-09-22).
@@ -41,9 +40,9 @@ export type StoredParsed = Partial<
 export function heldReady(month: number, parsed: StoredParsed, sections: readonly EnrollSection[]): boolean {
   const inMonth = sections.filter((s) => s.term?.month === month);
   if (parsed.level == null) return inMonth.length > 0;
-  // 합반 속성반(650+750)으로 보이는 수강증 — 650 '스파르타' 반을 기다리면 합반만 여는 달에는 영영 기다린다 (2026-12-11 점검).
-  // 그 달 합반 · 속성반이 하나라도 열리면 다시 맞춘다 — 대조가 멈추고(`comboChain`) 스태프 검토로 간다
-  if (parsed.comboChain) return inMonth.some((s) => isSpartaProgram(s.course?.program));
+  // 합반 속성반(650+750) 수강증 — 650 '스파르타' 반을 기다리면 합반만 여는 달에는 영영 기다린다 (2026-12-11 점검).
+  // 2026-12-29 부터 합반 반에 대조하므로 그 달 **합반 반**이 열리면 다시 맞춘다 (예전 기록은 program 이 sparta 로 남아 있다)
+  if (parsed.comboChain) return inMonth.some((s) => s.course?.program === "combo");
   return inMonth.some((s) => s.course?.target_score === parsed.level && s.course?.program === (parsed.program ?? "score"));
 }
 
@@ -54,7 +53,8 @@ export function toMatchInput(parsed: StoredParsed): MatchInput {
     levels: parsed.levels ?? [],
     courseLevel: parsed.courseLevel ?? null,
     comboChain: parsed.comboChain ?? false,
-    program: parsed.program ?? "score",
+    // 2026-12-29 전에 읽은 합반 수강증은 program 이 sparta 로 남았다 — 표기가 있으면 합반으로 대조한다
+    program: parsed.comboChain ? "combo" : (parsed.program ?? "score"),
     weekly: parsed.weekly ?? null,
     tracks: parsed.tracks ?? [],
     time: parsed.time ?? null,

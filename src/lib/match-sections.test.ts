@@ -186,6 +186,8 @@ describe("방학달 시간표로 만든 반 — 새 수강증이 그 달 반에 
   const JAN = { year: 2027, month: 1 };
   const FEB = { year: 2027, month: 2 };
   const S750 = course(5, 750, "sparta");
+  /** 650+750 합반 속성반 (program combo — target 650, includes 750). 1월 10:00~14:40 (2026-12-29 실물 수강증) */
+  const K650 = course(6, 650, "combo");
   const V: EnrollSection[] = [];
   const both = (term: { year: number; month: number }, c: ReturnType<typeof course>, tb: string) => {
     for (const track of ["mwf", "ttf"] as const) V.push(sec(term, track, c, tb));
@@ -198,6 +200,7 @@ describe("방학달 시간표로 만든 반 — 새 수강증이 그 달 반에 
   both(JAN, C850, "12:30~14:40");
   for (const tb of ["12:30~16:50", "15:30~19:10", "10:00~13:30"]) both(JAN, S650, tb);
   for (const tb of ["12:30~16:50", "10:00~14:40", "10:00~13:30"]) both(JAN, S750, tb);
+  both(JAN, K650, "10:00~14:40");
   // 2월 — 시간표가 1월과 다르다 (예: 650 이 09:30 으로 당겨짐)
   both(FEB, C650, "09:30~11:40");
 
@@ -230,21 +233,56 @@ describe("방학달 시간표로 만든 반 — 새 수강증이 그 달 반에 
     expect(matchSections(p, V).result).toEqual({ kind: "match", sectionIds: pair(JAN, 5, "10:00~14:40"), term: "2027-01" });
   });
 
-  it("650+750 합반 수강증은 레벨 칸이 하나만 읽혀도 실전속성 · 중급속성 반에 붙지 않는다 — 사람이 본다 (2026-12-11 1월 등록 점검)", () => {
-    // 제목 `650+750 목표` 는 750 만 읽힌다 — 같은 10:00~14:40 실전속성 반에 붙으면 안 된다
-    const title = receipt(["01월 과정", "역전토익 [종합반] 프리미어반", "650+750 목표", "강의실 본관 701호", "수강요일 [4주-01/05] 주5일 (월18회) 프리미어반", "수강시간 10:00~14:40"]);
-    expect(title.levels).toEqual([750]);
-    expect(title.comboChain).toBe(true);
-    expect(matchSections(title, V).result).toMatchObject({ kind: "ambiguous" });
+  it("650+750 합반 수강증은 합반 반에 붙는다 — 같은 10:00~14:40 실전속성 반이 아니라 (2026-12-29 실물 수강증)", () => {
+    // 실물 모양 (지어낸 이름): 레벨 칸 `중급속성` · 수강요일 `주5일 프리미어반 (650+750) (월18회 라이브방송)` · 10:00~14:40
+    const real = receipt([
+      "01월 과정",
+      "역전토익 [종합반]",
+      "650 목표",
+      "레벨 중급속성",
+      "강의실 온라인 강의",
+      "수강요일 [4주-01/04] 주5일 프리미어반",
+      "(650+750) (월18회 라이브방송)",
+      "수강시간 10:00~14:40",
+    ]);
+    expect(real.comboChain).toBe(true);
+    expect(real.program).toBe("combo");
+    expect(real.mode).toBe("live");
+    expect(matchSections(real, V).result).toEqual({ kind: "match", sectionIds: pair(JAN, 6, "10:00~14:40"), term: "2027-01" });
+    // 받아 둔 것을 다시 맞출 때도 — 2026-12-29 전에 읽어 program 이 sparta 로 남은 기록도 합반으로
+    expect(matchSections({ ...toMatchInput({ ...real, program: "sparta" }), courseMonth: 1 }, V).result).toEqual({
+      kind: "match",
+      sectionIds: pair(JAN, 6, "10:00~14:40"),
+      term: "2027-01",
+    });
     // 과정명 줄의 650+750 · 레벨 칸 650
     const line = receipt(["01월 과정", "역전토익 [스파르타 650+750 속성반]", "650 목표", "레벨 650+", "강의실 본관 701호", "수강요일 [4주-01/05] 주5일 (월18회) 프리미어반", "수강시간 10:00~14:40"]);
-    expect(line.comboChain).toBe(true);
-    expect(matchSections(line, V).result).toMatchObject({ kind: "ambiguous" });
-    // 받아 둔 것을 다시 맞출 때도 (남긴 판독 결과에 comboChain)
-    expect(matchSections({ ...toMatchInput({ ...title }), courseMonth: 1 }, V).result).toMatchObject({ kind: "ambiguous" });
+    expect(matchSections(line, V).result).toEqual({ kind: "match", sectionIds: pair(JAN, 6, "10:00~14:40"), term: "2027-01" });
+  });
+
+  it("합반 표기인데 목표 레벨이 750 으로만 읽히면 실전속성 반에도 합반 반에도 붙이지 않는다 — 사람이 본다", () => {
+    const title = receipt(["01월 과정", "역전토익 [종합반] 프리미어반", "650+750 목표", "강의실 본관 701호", "수강요일 [4주-01/05] 주5일 (월18회) 프리미어반", "수강시간 10:00~14:40"]);
+    expect(title.levels).toEqual([750]);
+    expect(title.program).toBe("combo");
+    expect(matchSections(title, V).result.kind).not.toBe("match");
+    // 표기 없이 스파르타 수강증에 650 · 750 이 함께 읽히면 여전히 사람이 본다 (판독 결과를 그대로 넣어 본다)
+    const mixed = receipt(["01월 과정", "역전토익 [종합반] 프리미어반", "750 목표 실전속성", "강의실 별도공지", "수강요일 [4주-01/05] 주5일 (월18회) 프리미어반", "수강시간 10:00~14:40"]);
+    expect(mixed.program).toBe("sparta");
+    expect(matchSections({ ...mixed, levels: [750, 650] }, V).result).toMatchObject({ kind: "ambiguous" });
     // 금액 · 시각의 숫자는 합반 표기가 아니다
     const plain = receipt(["01월 과정", "역전토익 [종합반] 프리미어반", "750 목표 실전속성", "수강료 1,650+750,000원", "강의실 본관 701호", "수강요일 [4주-01/05] 주5일 (월18회) 프리미어반", "수강시간 10:00~14:40"]);
     expect(plain.comboChain).toBe(false);
+    expect(plain.program).toBe("sparta");
+  });
+
+  it("강의실 `별도공지`(1월 현장 수강증)는 현장으로 읽고 그대로 대조한다 (2026-12-29 실물 셋)", () => {
+    const p = receipt(["01월 과정", "역전토익 [종합반]", "750 목표", "레벨 750+", "강의실 별도공지", "수강요일 [4주-01/04] 주5일 (월18회)", "수강시간 12:30~14:40"]);
+    expect(p.modeEvidence).toBe("tba");
+    expect(p.mode).toBe("onsite");
+    expect(matchSections(p, V).result).toEqual({ kind: "match", sectionIds: pair(JAN, 2, "12:30~14:40"), term: "2027-01" });
+    // 라이브방송 글자가 함께 있으면 불라방 쪽을 따른다
+    const live = receipt(["01월 과정", "역전토익 [종합반]", "750 목표", "강의실 별도공지", "수강요일 [4주-01/04] 주5일 (월18회 라이브방송)", "수강시간 12:30~14:40"]);
+    expect(live.mode).toBe("live");
   });
 
   it("2월 시간표가 달라지면 2월 수강증은 2월 시각의 반에 붙는다", () => {

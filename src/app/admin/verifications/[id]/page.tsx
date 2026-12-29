@@ -282,7 +282,7 @@ export default async function VerificationDetailPage({
   // 그 칸이 없는 예전 기록은 그대로 읽는다
   const modeEvidence = parsed && "modeEvidence" in parsed ? parsed.modeEvidence : undefined;
   const ocrMode = modeEvidence === null ? null : parsed?.mode === "live" || parsed?.mode === "onsite" ? parsed.mode : null;
-  const MODE_EVIDENCE_LABEL: Record<string, string> = { online: "강의실 온라인 강의", room: "강의실 호실", live: "라이브방송" };
+  const MODE_EVIDENCE_LABEL: Record<string, string> = { online: "강의실 온라인 강의", room: "강의실 호실", tba: "강의실 별도공지", live: "라이브방송" };
   // 스태프가 한눈에 보는 줄 — 자세한 값은 아래 JSON 에 그대로 있다
   const ocrFacts: [string, string][] = parsed
     ? [
@@ -301,7 +301,7 @@ export default async function VerificationDetailPage({
               ? `${parsed.startMonth}월 (개강일)`
               : "-",
         ],
-        ["레벨 · 과정", [parsed.level ?? "-", parsed.program === "sparta" ? "프리미어(스파르타)" : parsed.program === "twoweek" ? "2주완성" : "점수보장반"].join(" · ")],
+        ["레벨 · 과정", [parsed.level ?? "-", parsed.program === "sparta" ? "프리미어(스파르타)" : parsed.program === "combo" ? "합반 속성반(650+750)" : parsed.program === "twoweek" ? "2주완성" : "점수보장반"].join(" · ")],
         // 수강요일 줄의 기간 숫자 `[4주-` · `[2주-` — 한 달 과정과 2주완성이 이 숫자로 갈린다 (2026-10-05). 그 전 기록에는 칸이 없다
         ["수강 기간", typeof parsed.weeks === "number" ? `${parsed.weeks}주` : "weeks" in parsed ? "숫자를 못 읽음" : "-"],
         ["주 · 트랙", [parsed.weekly ? `주${parsed.weekly}일` : "-", (parsed.tracks as string[] | undefined)?.map((t) => (t === "mwf" ? "월수금" : "화목금")).join("+") || "-"].join(" · ")],

@@ -19,7 +19,7 @@
 
 export type Track = "mwf" | "ttf";
 export type EnrollMode = "onsite" | "live";
-export type Program = "score" | "sparta" | "twoweek";
+export type Program = "score" | "sparta" | "combo" | "twoweek";
 
 export type ReceiptTime = {
   /** "10:00" */
@@ -46,7 +46,7 @@ export type ParsedReceipt = {
    * **자동 승인은 강의실 칸을 읽었을 때(`online`·`room`)만 한다** — 불라방 학생이 현장으로 들어가면 교재주문·수업 알림이 막히고,
    * 광고 배너의 `온라인 강의` 글자로 현장 학생이 불라방이 되면 안 된다 (firsttoeic 사고 2: 배너 글자로 오배정).
    */
-  modeEvidence: "online" | "room" | "live" | null;
+  modeEvidence: "online" | "room" | "tba" | "live" | null;
   /**
    * 수강증 **카드의 칸 라벨**(`수강생` · `수강센터` · `수강시간`)이 다 보이나 (2026-09-22, firsttoeic 사고 2 "마이페이지 광고 배너의
    * `550+ 1단계` 로 오배정"). 카드가 없는 화면의 글자로 반을 정하지 않게 — 없으면 자동 승인하지 않는다 (거절은 아니다).
@@ -123,6 +123,8 @@ export const RECEIPT_KEYWORDS = {
   online: "온라인강의",
   /** 수강요일 줄의 `라이브방송` — 있으면 불라방이지만 화면 폭 때문에 두 줄로 갈려 못 읽는 일이 잦다. 보조 신호 */
   live: "라이브방송",
+  /** 강의실 칸의 `별도공지` — 1월 현장 수강증에 찍혔다 (2026-12-29 실물 넷 중 셋). 호실 대신이라 현장으로 읽는다 */
+  tba: "별도공지",
   weekly5: "주5일",
   sessions18: "월18회",
   sessions9: "월9회",
@@ -540,6 +542,15 @@ function roomValueIsOnline(compact: string): boolean {
   return false;
 }
 
+/** 강의실 칸의 값이 `별도공지` 인가 — `roomValueIsOnline` 과 같은 자리를 본다 (2026-12-29) */
+function roomValueIsTba(compact: string): boolean {
+  for (const m of compact.matchAll(ROOM_LABEL)) {
+    const at = m.index + m[0].length;
+    if (fuzzyIncludes(compact.slice(at, at + 7), RECEIPT_KEYWORDS.tba, 1)) return true;
+  }
+  return false;
+}
+
 /**
  * OCR 원문 → 판정 키. 못 읽은 항목은 null/빈 배열로 두고 warnings 에 이유를 남긴다.
  * 후보 대조(어느 반인가)는 여기서 하지 않는다 — 반 스키마(60분/120분 반·묶음 권한)가 정해진 뒤 별도 함수로 붙인다.
@@ -562,7 +573,9 @@ export function parseReceipt(raw: string): ParsedReceipt {
   // 현장이라는 **읽은 근거** — 강의실 칸의 호실 (`본관 701호`). 없으면 현장은 그냥 기본값이다. 라벨은 둥근 글꼴의 `감의실` 도 받는다
   const room = new RegExp(String.raw`${GANG}의실.{0,8}?\d{3,4}호`).test(compact);
   const liveWords = fuzzyIncludes(compact, RECEIPT_KEYWORDS.live, 1) || fuzzyIncludes(compact, RECEIPT_KEYWORDS.online, 1);
-  const modeEvidence: ParsedReceipt["modeEvidence"] = online ? "online" : room ? "room" : liveWords ? "live" : null;
+  // 강의실 `별도공지`(1월 현장 수강증, 2026-12-29)는 현장이라는 읽은 값이다 — 라이브방송 글자가 함께 있으면 불라방 쪽을 따른다
+  const tba = !liveWords && roomValueIsTba(compact);
+  const modeEvidence: ParsedReceipt["modeEvidence"] = online ? "online" : room ? "room" : tba ? "tba" : liveWords ? "live" : null;
   const mode: EnrollMode = modeEvidence === "online" || modeEvidence === "live" ? "live" : "onsite";
   if (!modeEvidence) warnings.push("강의실(온라인 강의/호실)을 못 읽어 수강 방식을 현장으로 두었어요");
   else if (modeEvidence === "live") warnings.push("강의실 칸을 못 읽어 칸 밖의 글자로 불라방으로 봤어요");
@@ -615,14 +628,21 @@ export function parseReceipt(raw: string): ParsedReceipt {
   }
 
   // 과정 — 2주완성 표기가 먼저, 그다음 프리미어 · 스파르타 · 중급속성 · 실전속성 중 하나라도 있으면 스파르타반
-  const program: Program = twoWeek ? "twoweek" : RECEIPT_KEYWORDS.spartaWords.some((w) => fuzzyIncludes(compact, w, 1)) ? "sparta" : "score";
+  // 650+750 합반 속성반(`프리미어반 (650+750)`)은 합반(combo)이다 (2026-12-29 실물 수강증 — Alan "650+750 반도 만들어놨는데 왜 안되는거야?")
+  const comboChain = COMBO_CHAIN.test(compact);
+  const program: Program = twoWeek
+    ? "twoweek"
+    : comboChain
+      ? "combo"
+      : RECEIPT_KEYWORDS.spartaWords.some((w) => fuzzyIncludes(compact, w, 1))
+        ? "sparta"
+        : "score";
   // 과정명이 레벨을 말해 준다 (중급속성 = 650, 실전속성 = 750). 숫자를 못 읽었을 때 대신 쓰고, 읽었는데 다르면 경고
   const courseLevel =
     Object.entries(RECEIPT_KEYWORDS.spartaLevelWords).find(([word]) => fuzzyIncludes(compact, word, 1))?.[1] ?? null;
 
   const { levels, font7 } = parseLevels(compact);
-  const comboChain = COMBO_CHAIN.test(compact);
-  if (comboChain) warnings.push("650+750 합반 속성반 수강증일 수 있어요");
+  if (comboChain) warnings.push("650+750 합반 속성반 수강증으로 봤어요");
   if (font7) warnings.push("레벨 칸의 7 이 글꼴 때문에 비틀려 읽혀(150 꼴) 750 으로 봤어요");
   let level = levels[0] ?? null;
   if (level == null && courseLevel != null) {
@@ -731,6 +751,6 @@ function parsedComplete(p: ParsedReceipt): boolean {
     p.time != null &&
     p.courseMonth != null &&
     p.capturedAt != null &&
-    (p.modeEvidence === "online" || p.modeEvidence === "room")
+    (p.modeEvidence === "online" || p.modeEvidence === "room" || p.modeEvidence === "tba")
   );
 }
