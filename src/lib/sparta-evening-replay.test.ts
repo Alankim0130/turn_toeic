@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
  * 저녁 묶음 · 저녁 한 시간 · 낮 속성반 · 오전 반 · 합반은 그대로 · 짝 16 → 12). 여기서는 마이그레이션과 화면이 그 규칙을 쓰는지 못박는다.
  */
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
-const sql = read("supabase/migrations/20261230110000_sparta_evening_replay_source.sql");
+const sql = read("supabase/migrations/20261230120000_sparta_evening_replay_source.sql");
 const fn = (name: string) => {
   const start = sql.indexOf(`create or replace function ${name}`);
   return sql.slice(start, sql.indexOf("$$;", start));
