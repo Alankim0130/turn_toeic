@@ -136,7 +136,10 @@ describe("DB — 들어오면 부르고, 가져가며 표시한다 (마이그레
   it("불라방 시작 알림 — 받는 사람은 그대로(그 교시를 듣는 불라방 학생) · 본문에 과목", () => {
     const fn = lastFn("private.notify_live_session");
     expect(fn).toContain("e.mode = 'live'");
-    expect(fn).toContain("not es.recorded");
+    // 인강인지는 방송하는 시간 반으로만 본다 — 배정된 반의 인강 표시로 거르면 저녁 속성반(15:40~20:40 화목금, 인강 표시) 학생이
+    // 품은 850 15:40 라이브 알림을 못 받는다 (2026-12-30, 마이그레이션 20261230110000)
+    expect(fn).toContain("if not found or r.recorded then");
+    expect(fn).not.toMatch(/^\s*and not es\.recorded/m);
     expect(fn).toContain("private.section_includes(e.section_id, p_section_id)");
     expect(fn).toContain("distinct on (e.student_id)");
     // 2026-11-05 두 교시 — (반, 날짜, 교시)마다 한 번 · 두 교시 반 본문에는 `LC 교시`
