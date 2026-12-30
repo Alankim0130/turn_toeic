@@ -63,7 +63,7 @@ export default async function StudentDetailPage({
     supabase
       .from("enrollments")
       .select(
-        "id, mode, status, order_id, section:class_sections!enrollments_section_id_fkey(id, term_id, course_id, track, start_time, end_time, time_block, enrollment_opens_at, closes_at, term:terms(year, month), course:courses(name))",
+        "id, mode, status, order_id, section:class_sections!enrollments_section_id_fkey(id, term_id, course_id, track, start_time, end_time, time_block, enrollment_opens_at, closes_at, term:terms(year, month), course:courses(name, program, target_score))",
       )
       .eq("student_id", id)
       .order("id"),

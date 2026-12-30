@@ -39,6 +39,30 @@ export const PROGRAM_LABEL: Record<Program, string> = { score: "한 달 점수�
 /** 속성반 — 스파르타반과 합반 속성반. 포함 레벨의 시간 단위 반을 품고 과정 · 과목 칸이 없다 (DB `section_includes` 의 같은 갈래) */
 export const isSpartaProgram = (p: string | null | undefined): boolean => p === "sparta" || p === "combo";
 
+/** 레벨 사이 간격 — 방학달 스파르타 강좌의 목표 숫자는 강좌 레벨보다 한 단계 위다 (`vacationSpartaName`) */
+const SPARTA_GOAL_STEP = 100;
+
+/**
+ * 속성반의 **방학달 이름** — 쌤들이 부르는 이름이자 그 달 수강증의 목표 숫자다 (2026-12-30 Alan —
+ * "650 + 750 수강생은 650 스파르타라고 이름을 맞춰줘 · 650 + 850은 750 스파르타 · 750 + 850은 850 스파르타").
+ * 방학달(`VACATION_MONTHS`)은 속성반이 셋이고 과정 이름이 평달과 다르다. 사이트 강좌로는
+ *   합반(650반 + 750반) = `650 스파르타` · 스파르타 650+(650반 + 850반) = `750 스파르타` · 스파르타 750+(750반 + 850반) = `850 스파르타`
+ * — 스파르타 강좌는 **강좌 레벨의 한 단계 위**가 목표 숫자이고, 합반은 강좌 레벨 그대로다(방학달에만 열려 늘 이 이름).
+ * 평달의 스파르타 강좌(목표 숫자 = 강좌 레벨 — `650 목표 중급속성` = 650반 + 850반)와 속성반이 아닌 강좌는 null 이다 —
+ * 부르는 쪽이 예전 이름(강좌 이름 · `스파르타 650+`)을 쓴다. **이름만 바꾼다** — 반의 내용 · 권한은 강좌(`target_score` + `includes_levels`)가 정한다.
+ * 규칙을 바꾸면 여기만 (수강증 대조의 괄호 짝 `spartaPair` 는 내용으로 맞춰 이름과 상관없다).
+ */
+export function vacationSpartaName(
+  course: { program?: string | null; target_score?: number | null } | null | undefined,
+  month: number | null | undefined,
+): string | null {
+  const level = course?.target_score;
+  if (level == null) return null;
+  if (course?.program === "combo") return `${level} 스파르타`;
+  if (course?.program === "sparta" && month != null && VACATION_MONTHS.includes(month)) return `${level + SPARTA_GOAL_STEP} 스파르타`;
+  return null;
+}
+
 /**
  * 랜딩 수업시간표에 카드로 세우는 과정 — 점수보장반 → 스파르타반 → 합반 속성반 → 2주완성반 (2026-10-05 Alan "랜딩 수업시간표에도 넣어줘").
  * 카드는 그 달 시간표에 그 과정 줄이 있는 레벨만 선다 (지금 2주완성은 850 하나, 합반 속성반은 방학달에만 줄이 있다)
@@ -86,9 +110,12 @@ export type LevelCourse = { name: string; program?: string | null; target_score?
  * 속성반 · 2주완성은 같은 숫자의 점수보장반과 다른 수업이라 과정 이름을 붙인다 (관리자 시간표 카드 제목과 같은 모양).
  * 레벨을 모르면 강좌 이름 그대로 — 지어내지 않는다.
  */
-export function courseLevelLabel(c: LevelCourse): string {
+export function courseLevelLabel(c: LevelCourse, month?: number | null): string {
   const name = c.name.trim();
   if (c.target_score == null) return name;
+  // 방학달 속성반은 쌤들이 부르는 이름 (`750 스파르타`, 2026-12-30) — 그 기수의 달을 아는 화면만 넘긴다
+  const vacation = vacationSpartaName(c, month);
+  if (vacation) return vacation;
   const program = c.program ?? "score";
   if (program === "score") return String(c.target_score);
   const short = courseShortName(name);
@@ -101,10 +128,10 @@ export function courseLevelLabel(c: LevelCourse): string {
  * 학생 한 명의 레벨들 — 그 기수에 배정된 반의 강좌로. 같은 이름표는 한 번(주5일 · 120분은 한 강좌라 하나),
  * 레벨 → 과정 순 (650 RC 단과 + 750 LC 단과면 `650` · `750`). `level` 은 레벨 숫자(색을 고를 때) — 모르면 null.
  */
-export function studentLevels(courses: readonly LevelCourse[]): { label: string; level: number | null }[] {
+export function studentLevels(courses: readonly LevelCourse[], month?: number | null): { label: string; level: number | null }[] {
   const seen = new Map<string, { label: string; level: number | null; rank: number }>();
   for (const c of courses) {
-    const label = courseLevelLabel(c);
+    const label = courseLevelLabel(c, month);
     if (!seen.has(label)) seen.set(label, { label, level: c.target_score ?? null, rank: programRank(c.program) });
   }
   return [...seen.values()]

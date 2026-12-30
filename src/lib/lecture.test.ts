@@ -362,7 +362,7 @@ describe("신청 — 한 특강에 한 방식 · 방식마다 정원 · 닫힌 �
   it("신청자 줄은 전화번호가 아니라 레벨 — 전화번호는 읽지도 않는다 (2026-10-16 Alan)", () => {
     const page = readFileSync("src/app/admin/lectures/page.tsx", "utf8");
     expect(page).not.toMatch(/phone/);
-    expect(page).toContain("getTermLevels(supabase, term.id)");
+    expect(page).toContain("getTermLevels(supabase, term.id, term.month)");
     expect(page).toContain("<LevelChips ");
     const lib = readFileSync("src/app/admin/lectures/_lib/lectures.ts", "utf8");
     // 그 기수의 반 → 배정(1,000줄씩) → 강좌의 레벨 — 코드에 레벨을 적지 않는다

@@ -169,12 +169,12 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
       : { data: [] };
     const byId = new Map((secRows ?? []).map((s) => [s.id, s]));
     const sectionLabel: Record<number, string> = {};
-    for (const s of secRows ?? []) sectionLabel[s.id] = sectionChip(s, undefined, { withTerm: false });
+    for (const s of secRows ?? []) sectionLabel[s.id] = sectionChip(s, undefined, { withTerm: false, month: term.month });
     const classes: Record<string, string[]> = {};
     for (const r of rows) {
       const mine = (r.section_ids ?? []).map((id) => byId.get(id)).filter((s): s is NonNullable<typeof s> => !!s);
       const w5 = week5SectionIds(mine);
-      classes[r.student_id] = collapseWeek5(mine, (s) => s, w5).map((s) => sectionChip(s, w5, { withTerm: false }));
+      classes[r.student_id] = collapseWeek5(mine, (s) => s, w5).map((s) => sectionChip(s, w5, { withTerm: false, month: term.month }));
     }
     const dayHref = (d: string) => `/admin/attendance?${termQ}date=${d}`;
     return (

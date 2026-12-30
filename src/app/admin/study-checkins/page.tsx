@@ -114,7 +114,7 @@ export default async function StudyCheckinsPage({ searchParams }: { searchParams
   const signupCountFor = (materialLevel: number) => signupIds.filter((id) => materialVisibleTo(materialLevel, levelOf.get(id))).length;
   const studentIds = [...new Set([...signupIds, ...checkins.map((c) => c.user_id)])];
   const names = await getProfileNames(supabase, [...studentIds, ...checkins.flatMap((c) => (c.checked_by ? [c.checked_by] : []))]);
-  const classesOf = await getTermClasses(supabase, studentIds, term.id);
+  const classesOf = await getTermClasses(supabase, studentIds, term.id, term.month);
   const nameOf = (id: string) => names.get(id)?.name || "이름 없음";
 
   const unchecked = checkins.filter((c) => !isCheckinChecked(c.status)).length;
@@ -368,7 +368,7 @@ async function getLegacyCheckins(supabase: Supabase, materialIds: number[]): Pro
  * 등급은 적지 않는다 — 스터디는 그 달 반에 배정된 수강생만 신청한다. **이 기수의 배정만** 남기고 주5일은 한 줄로 합친다
  * (짝은 그 학생이 듣는 반 안에서만 찾는다 — 명단 전체로 찾으면 다른 학생의 반과 짝이 된다).
  */
-async function getTermClasses(supabase: Supabase, studentIds: string[], termId: number): Promise<Map<string, string[]>> {
+async function getTermClasses(supabase: Supabase, studentIds: string[], termId: number, month: number): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
   if (studentIds.length === 0) return out;
   // **그 기수 반의 배정만** 읽는다 (2026-10-29) — 예전에는 학생 id 수백 개를 주소에 실어(uuid 300개 ≈ 11KB) 모든 달의 배정을 한 번에 읽어서,
@@ -399,7 +399,7 @@ async function getTermClasses(supabase: Supabase, studentIds: string[], termId: 
     // 달(`9월`)은 뺀다 — 화면 전체가 이미 한 기수라 줄마다 되풀이하면 레벨·시간이 뒤로 밀린다
     out.set(
       id,
-      collapseWeek5(mine, (e) => e.section, week5).map((e) => sectionChip(e.section, week5, { withTerm: false })),
+      collapseWeek5(mine, (e) => e.section, week5).map((e) => sectionChip(e.section, week5, { withTerm: false, month })),
     );
   }
   return out;

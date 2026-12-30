@@ -144,7 +144,7 @@ export async function loadStudentHomeworkRates(supabase: DB, studentId: string):
   const months = rates
     .map((r): StudentHomeworkMonth => {
       const term = termOf.get(r.termId) ?? { year: Number(r.opens.slice(0, 4)), month: Number(r.opens.slice(5, 7)) };
-      return { ...r, year: term.year, month: term.month, classes: groupClasses(meta, r.sectionIds) };
+      return { ...r, year: term.year, month: term.month, classes: groupClasses(meta, r.sectionIds, term.month) };
     })
     // 최근 달부터
     .sort((a, b) => b.year - a.year || b.month - a.month || b.termId - a.termId);

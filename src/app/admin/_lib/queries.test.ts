@@ -41,6 +41,26 @@ describe("sectionChip — 명단 카드의 반 배지", () => {
     expect(sectionChip(null)).toBe("반 미배정");
   });
 
+  // 2026-12-30 Alan — "650 + 750 수강생은 650 스파르타라고 이름을 맞춰줘 · 650 + 850은 750 스파르타 · 750 + 850은 850 스파르타"
+  it("방학달 속성반은 쌤들이 부르는 이름(수강증의 목표 숫자)으로 — 합반 650 · 스파르타 650+ 는 750 · 스파르타 750+ 는 850", () => {
+    const jan = { year: 2027, month: 1 };
+    const base = { id: 1, track: "mwf", time_block: "12:30~17:00", term: jan };
+    expect(sectionChip({ ...base, time_block: "10:00~14:40", course: { name: "스파르타 650+750 속성반", target_score: 650, program: "combo" } })).toBe("1월 · 650 스파르타 · 월수금 10:00~14:40");
+    expect(sectionChip({ ...base, course: { name: "스파르타 650+ 중급속성", target_score: 650, program: "sparta" } })).toBe("1월 · 750 스파르타 · 월수금 12:30~17:00");
+    expect(sectionChip({ ...base, course: { name: "스파르타 750+ 실전속성", target_score: 750, program: "sparta" } })).toBe("1월 · 850 스파르타 · 월수금 12:30~17:00");
+    // 주5일 짝은 한 칩
+    expect(sectionChip({ ...base, course: { name: "스파르타 650+ 중급속성", target_score: 650, program: "sparta" } }, new Set([1]))).toBe("1월 · 750 스파르타 · 주5일 12:30~17:00");
+    // 달을 적지 않는 화면은 그 화면의 달을 넘긴다 (반에 기수를 싣지 않았을 때)
+    expect(sectionChip({ id: 1, track: "ttf", time_block: "15:40~20:40", course: { name: "스파르타 750+ 실전속성", target_score: 750, program: "sparta" } }, undefined, { withTerm: false, month: 2 })).toBe(
+      "850 스파르타 · 화목금 15:40~20:40",
+    );
+    // 평달 스파르타 · 방학달 점수보장반 · 2주완성은 예전 그대로
+    expect(sectionChip({ ...base, term: { year: 2027, month: 3 }, time_block: "10:00~13:40", course: { name: "스파르타 650+ 중급속성", target_score: 650, program: "sparta" } })).toBe("3월 · 스파르타 650+ · 월수금 10:00~13:40");
+    expect(sectionChip({ ...base, time_block: "10:00~11:00", course: { name: "650+ 왕기초반", target_score: 650, program: "score" } })).toBe("1월 · 650+ · 월수금 10:00~11:00");
+    expect(sectionChip({ ...base, time_block: "15:40~17:00", course: { name: "850+ 2주완성", target_score: 850, program: "twoweek" } })).toBe("1월 · 850+ 2주완성 · 월수금 15:40~17:00");
+  });
+
+
   // 스터디 신청자처럼 화면 전체가 한 기수인 곳 — 줄마다 `9월` 이 되풀이되면 레벨·시간이 뒤로 밀린다
   it("withTerm: false 면 달을 뺀다 (2026-09-19 Alan — 인증 표의 반)", () => {
     const week5 = week5SectionIds([mwf, ttf]);
@@ -163,6 +183,14 @@ describe("학생 관리 반 배정 — 주5일은 한 줄 (2026-10-02 Alan)", ()
   it("sectionSummary 의 예전 부르기(방식 하나)는 그대로다", () => {
     expect(sectionSummary(sec(1, "mwf"), "live")).toBe("10월 · 650+ 왕기초반 · 월수금 · 10:00~12:10 · 불라방");
     expect(sectionSummary(sec(1, "mwf"), null)).toBe("10월 · 650+ 왕기초반 · 월수금 · 10:00~12:10");
+  });
+
+  it("sectionSummary — 방학달 속성반은 쌤들이 부르는 이름으로, 평달 · 과정을 읽지 않은 곳은 강좌 이름 그대로 (2026-12-30)", () => {
+    const s = { track: "mwf", time_block: "12:30~17:00", term: { year: 2027, month: 1 } };
+    expect(sectionSummary({ ...s, course: { name: "스파르타 650+ 중급속성", program: "sparta", target_score: 650 } }, "onsite", { week5: true })).toBe("1월 · 750 스파르타 · 주5일 · 12:30~17:00 · 현장");
+    expect(sectionSummary({ ...s, time_block: "10:00~14:40", course: { name: "스파르타 650+750 속성반", program: "combo", target_score: 650 } }, "live")).toBe("1월 · 650 스파르타 · 월수금 · 10:00~14:40 · 불라방");
+    expect(sectionSummary({ ...s, term: { year: 2027, month: 3 }, course: { name: "스파르타 650+ 중급속성", program: "sparta", target_score: 650 } }, null)).toBe("3월 · 스파르타 650+ 중급속성 · 월수금 · 12:30~17:00");
+    expect(sectionSummary({ ...s, course: { name: "스파르타 650+ 중급속성" } }, null)).toBe("1월 · 스파르타 650+ 중급속성 · 월수금 · 12:30~17:00");
   });
 });
 

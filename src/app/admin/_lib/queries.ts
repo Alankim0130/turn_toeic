@@ -7,6 +7,7 @@ import { orderPhase } from "@/lib/enrollment-window";
 import { formatTime, TRACK_LABEL, MODE_LABEL } from "@/lib/utils";
 import { groupWeek5, week5SectionIds, WEEK5_LABEL, type Week5Section } from "@/lib/week5";
 import { SINGLE_SUBJECT_LABEL, singleSubjectOf } from "@/lib/section-type";
+import { vacationSpartaName } from "@/lib/timetable";
 
 export type DB = SupabaseClient<Database>;
 
@@ -27,7 +28,7 @@ type SummarySection = {
   end_time?: string | null;
   time_block?: string | null;
   term?: { year: number; month: number } | null;
-  course?: { name: string } | null;
+  course?: { name: string; program?: string | null; target_score?: number | null } | null;
 };
 
 /**
@@ -44,7 +45,8 @@ export function sectionSummary(
   const modes = [...new Set(mode == null ? [] : typeof mode === "string" ? [mode] : mode.filter((m): m is string => !!m))];
   const parts = [
     termLabel(s.term, true),
-    s.course?.name ?? "강좌",
+    // 방학달 속성반은 쌤들이 부르는 이름으로 (`750 스파르타` — 2026-12-30). 강좌의 과정 · 레벨을 함께 읽어 온 곳만 바뀐다
+    vacationSpartaName(s.course, s.term?.month) ?? s.course?.name ?? "강좌",
     opts.week5 ? WEEK5_LABEL : s.track ? (TRACK_LABEL[s.track] ?? s.track) : null,
     // 같은 강좌·트랙의 오전반·저녁반을 반 배정에서 구분할 수 있어야 한다
     s.start_time ? (opts.withEnd && s.end_time ? `${formatTime(s.start_time)}–${formatTime(s.end_time)}` : formatTime(s.start_time)) : (s.time_block ?? null),
@@ -157,17 +159,20 @@ export function sectionChip(
   } | null | undefined,
   /** 그 학생의 주5일 반 id 들 (`week5SectionIds`) — 있으면 트랙 대신 `주5일` 로 적는다 */
   week5?: Set<number>,
-  opts: { withTerm?: boolean } = {},
+  /** `month` — 달을 적지 않는 화면(`withTerm: false`)이 반에 기수를 싣지 않았을 때 그 화면의 달. 방학달 속성반 이름에 쓴다 */
+  opts: { withTerm?: boolean; month?: number | null } = {},
 ) {
   if (!s) return "반 미배정";
+  // 방학달 속성반은 쌤들이 부르는 이름 — `650 스파르타`(650+750) · `750 스파르타`(650+850) · `850 스파르타`(750+850) (2026-12-30 Alan, `vacationSpartaName`)
   // 2주완성은 같은 850 이라 레벨만 적으면 한 달짜리 850 과 구별되지 않는다 (2026-10-05) — `850+ 2주완성`
-  // 합반 속성반(2026-11-24 — `스파르타 650+750 속성반`)은 레벨이 둘이라 강좌 이름 그대로
+  // 평달 스파르타는 예전처럼 `스파르타 650+`
   const level =
-    s.course?.program === "combo" && s.course.name
+    vacationSpartaName(s.course, s.term?.month ?? opts.month) ??
+    (s.course?.program === "combo" && s.course.name
       ? s.course.name
       : s.course?.target_score
         ? `${s.course.program === "sparta" ? "스파르타 " : ""}${s.course.target_score}+${s.course.program === "twoweek" ? " 2주완성" : ""}`
-        : (s.course?.name ?? "강좌");
+        : (s.course?.name ?? "강좌"));
   const track = s.id != null && week5?.has(s.id) ? WEEK5_LABEL : s.track ? (TRACK_LABEL[s.track] ?? s.track) : null;
   // 트랙과 시간은 한 덩어리로 붙여 쓴다 — 가운뎃점을 넷 찍으면 배지가 휴대폰에서 두 줄로 접힌다
   const when = [track, s.start_time ? formatTime(s.start_time) : (s.time_block ?? null)].filter(Boolean).join(" ");

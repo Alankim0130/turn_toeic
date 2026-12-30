@@ -6,7 +6,7 @@ import { Icon } from "@/components/ui/Icon";
 import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { cn, todayKST } from "@/lib/utils";
-import { courseShortName, levelTitle, PROGRAM_LABEL, PROGRAMS, SEASON_LABEL, seasonOfMonth, VACATION_MONTHS, type Program } from "@/lib/timetable";
+import { courseShortName, levelTitle, PROGRAM_LABEL, PROGRAMS, SEASON_LABEL, seasonOfMonth, VACATION_MONTHS, vacationSpartaName, type Program } from "@/lib/timetable";
 import { buildBlockTree, dashLabel } from "@/lib/time-blocks";
 import { HOURS, minuteOptions, splitTime } from "@/lib/timetable-admin";
 import {
@@ -100,6 +100,9 @@ export default async function AdminTimetablePage({ searchParams }: { searchParam
   const cardTitle = (level: number, program: Program) => {
     if (program === "score") return `${level}`;
     const c = (courses ?? []).find((c) => c.program === program && c.target_score === level);
+    // 방학달 속성반은 쌤들이 부르는 이름(수강증의 목표 숫자)으로 — `750 스파르타` 카드에 650반 + 850반 시간을 넣는다 (2026-12-30, `vacationSpartaName`)
+    const vacation = vacationSpartaName({ program, target_score: level }, ym.m);
+    if (c && vacation) return vacation;
     return c ? levelTitle(level, courseShortName(c.name)) : `${level} ${PROGRAM_LABEL[program]}`;
   };
   // 스파르타 · 합반 속성반 · 2주완성 카드는 그 레벨에 그 과정 강좌가 있을 때만 (스파르타 850 은 없다 · 2주완성은 850 만)

@@ -66,7 +66,12 @@ export type SignupLevel = { label: string; level: number | null };
  * - `levels` = 그 기수의 레벨 숫자, 작은 것부터 — 이름표 색 순서다 (반별 명단의 `ROSTER_TONES` 와 같은 자리: 650 살구 · 750 노랑 · 850 하늘).
  * - 읽다 실패하면 `ok` 가 거짓 — 화면은 레벨을 비우고 알린다 (배정이 있는 학생을 '반 미배정' 으로 잘못 적지 않게).
  */
-export async function getTermLevels(supabase: Supabase, termId: number): Promise<{ byStudent: Map<string, SignupLevel[]>; levels: number[]; ok: boolean }> {
+export async function getTermLevels(
+  supabase: Supabase,
+  termId: number,
+  /** 그 기수의 달 — 방학달 속성반은 쌤들이 부르는 이름으로 (`750 스파르타`, 2026-12-30) */
+  month?: number | null,
+): Promise<{ byStudent: Map<string, SignupLevel[]>; levels: number[]; ok: boolean }> {
   const byStudent = new Map<string, SignupLevel[]>();
   const { data: sections, error } = await supabase.from("class_sections").select("id, course:courses(name, program, target_score)").eq("term_id", termId);
   if (error) return { byStudent, levels: [], ok: false };
@@ -99,6 +104,6 @@ export async function getTermLevels(supabase: Supabase, termId: number): Promise
     const course = r.section_id != null ? courseOf.get(r.section_id) : undefined;
     if (course) courses.set(r.student_id, [...(courses.get(r.student_id) ?? []), course]);
   }
-  for (const [id, list] of courses) byStudent.set(id, studentLevels(list));
+  for (const [id, list] of courses) byStudent.set(id, studentLevels(list, month));
   return { byStudent, levels, ok };
 }

@@ -59,7 +59,8 @@ describe("합반 속성반 — 과정 값", () => {
 describe("합반 속성반 — 이름", () => {
   it("레벨 사슬이 이름이다 — `650+750 속성반` (앞 레벨만 떼어 `750 속성반` 이 되지 않는다)", () => {
     expect(courseShortName("스파르타 650+750 속성반")).toBe("650+750 속성반");
-    expect(courseLevelLabel({ name: "스파르타 650+750 속성반", program: "combo", target_score: 650 })).toBe("650+750 속성반");
+    // 이름표는 쌤들이 부르는 이름 (2026-12-30 Alan "650 + 750 수강생은 650 스파르타라고 이름을 맞춰줘") — 합반은 방학달에만 열려 늘 이 이름이다
+    expect(courseLevelLabel({ name: "스파르타 650+750 속성반", program: "combo", target_score: 650 })).toBe("650 스파르타");
     expect(levelTitle(650, "650+750 속성반")).toBe("650+750 속성반");
   });
 
@@ -99,6 +100,8 @@ describe("합반 속성반 — 시간표 줄", () => {
       "src/lib/receipt.ts",
       "src/lib/match-sections.ts",
       "src/lib/receipt-history.ts",
+      // 방학달 속성반 이름 — 합반은 강좌 레벨 그대로(650 스파르타), 스파르타 강좌는 한 단계 위(750 · 850 스파르타)라 둘을 가른다 (`vacationSpartaName`, 2026-12-30)
+      "src/lib/timetable.ts",
       // 받아 둔 수강증의 과정 — 괄호 짝(650+850 · 750+850)은 속성반(sparta) 수강증에만 쓴다. 합반은 `comboChain` 이 먼저 가른다 (2026-12-30)
       "src/lib/held-receipt.ts",
       "src/app/admin/verifications/[id]/page.tsx",

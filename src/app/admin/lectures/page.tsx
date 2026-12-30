@@ -79,7 +79,7 @@ export default async function AdminLecturesPage({ searchParams }: { searchParams
   const termKey = termParam(term.year, term.month);
   const { lectures, error } = await getTermLectures(supabase, term.id);
   const [signupRead, termLevels] = lectures.length
-    ? await Promise.all([getSignups(supabase, lectures.map((l) => l.id)), getTermLevels(supabase, term.id)])
+    ? await Promise.all([getSignups(supabase, lectures.map((l) => l.id)), getTermLevels(supabase, term.id, term.month)])
     : [{ rows: [], ok: true }, null];
   const allSignups = signupRead.rows;
   // 강사 · 관리자 시험 신청은 숫자 · 명단에 넣지 않고 특강마다 따로 적는다 (2026-10-16 Alan — "강사가 테스트로 특강신청을 눌러본거는 집계에서 빼줘").

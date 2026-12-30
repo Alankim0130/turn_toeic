@@ -8,6 +8,8 @@ import { pickPhoto, safePhotoUrl } from "@/lib/avatar";
 import { signedAvatarUrls } from "@/lib/avatar-url";
 import { STUDY_KIND_LABEL, STUDY_KINDS, termParam } from "@/lib/study";
 import { week5SectionIds, groupWeek5 } from "@/lib/week5";
+import { collapseIncludedSections } from "@/lib/included-sections";
+import { isSpartaProgram } from "@/lib/timetable";
 import { SINGLE_SUBJECT_LABEL, singleSubjectOf } from "@/lib/section-type";
 import { filterRoster, groupByLevel, ROSTER_NAME, rosterFileName, rosterPeriod, rosterTerms, type RosterBy } from "@/lib/class-roster";
 import { pickCurrentTerm } from "@/lib/term-window";
@@ -152,6 +154,28 @@ export default async function StudentsPage({
 
   const enrollByUser = new Map<string, NonNullable<typeof enrollments>>();
   for (const e of enrollments ?? []) enrollByUser.set(e.student_id, [...(enrollByUser.get(e.student_id) ?? []), e]);
+
+  // 카드의 반 줄 정리 (2026-12-30 Alan "등급표시가 너무 정신없어. 깔끔하게 딱 표시") — 속성반이 품는 시간 반에 직접 배정된 줄을 속성반 한 줄로 (`collapseIncludedSections`).
+  // 아직 종강하지 않은 달만 본다 (지난 달 배정은 졸업생 · 전체 탭에만 서고 달마다 품는 관계를 읽으면 느리다). 품는 관계는 DB 가 정한다 —
+  // 읽지 못한 달은 묶지 않고 그대로 다 보여 준다 (읽기 오류를 "품는 반 없음" 으로 판정하지 않는다)
+  const liveTermIds = [...new Set((enrollments ?? []).flatMap((e) => (e.section && e.section.closes_at >= today ? [e.section.term_id] : [])))];
+  const [includeResults, { data: termSections }] = await Promise.all([
+    Promise.all(liveTermIds.map((t) => supabase.rpc("term_section_includes", { p_term_id: t }))),
+    liveTermIds.length
+      ? supabase
+          .from("class_sections")
+          .select(
+            "id, term_id, course_id, track, start_time, time_block, subject, enrollment_opens_at, closes_at, term:terms(year, month), course:courses(name, target_score, program, course_type)",
+          )
+          .in("term_id", liveTermIds)
+      : Promise.resolve({ data: [] }),
+  ]);
+  const sectionIncludes = new Map<number, number[]>();
+  for (const { data, error } of includeResults) {
+    if (error) continue;
+    for (const p of data ?? []) sectionIncludes.set(p.section_id, [...(sectionIncludes.get(p.section_id) ?? []), p.included_id]);
+  }
+  const spartaSections = (termSections ?? []).filter((x) => isSpartaProgram(x.course?.program));
   const lastAccess = new Map<string, string>();
   for (const o of expiredOrders ?? []) if (!lastAccess.has(o.user_id)) lastAccess.set(o.user_id, o.access_until);
   const accountById = new Map((accounts ?? []).map((a) => [a.user_id, a]));
@@ -191,7 +215,9 @@ export default async function StudentsPage({
     const prelimOrder = orders.filter((o) => today < o.activates_on).sort((a, b) => a.activates_on.localeCompare(b.activates_on))[0];
     const activeOrder = orders.filter((o) => o.activates_on <= today && today <= o.access_until).sort((a, b) => b.access_until.localeCompare(a.access_until))[0];
     // 등록생 · 예비등록생 탭에는 **아직 종강하지 않은 반**만 — 지난 달 반이 이번 달 반 옆에 쌓이지 않게 (2026-09-22)
-    const myEnroll = (enrollByUser.get(p.id) ?? []).filter((e) => (tab === "active" || tab === "preliminary" ? !!e.section && e.section.closes_at >= today : true));
+    const allEnroll = (enrollByUser.get(p.id) ?? []).filter((e) => (tab === "active" || tab === "preliminary" ? !!e.section && e.section.closes_at >= today : true));
+    // 속성반이 품는 시간 반 줄은 속성반 한 줄로 — 표시만 (배정 · 권한은 그대로). 묶은 줄의 id 는 음수(배정이 아니라 줄의 key 로만 쓴다)
+    const myEnroll = collapseIncludedSections(allEnroll, sectionIncludes, spartaSections, (c, covered) => ({ ...covered[0], id: -c.id, section: c }));
     // "N월 예비등록생" 의 N 은 **기수의 달** — 개강일의 달이 아니다 (10월 기수가 9/30 에 개강할 수 있다)
     const prelimTerm = myEnroll
       .map((e) => e.section)

@@ -69,14 +69,14 @@ export default async function VerificationDetailPage({
       .order("time_block"),
     supabase
       .from("enrollment_orders")
-      .select("id, status, activates_on, access_until, enrollments(id, mode, status, section_id, section:class_sections!enrollments_section_id_fkey(track, start_time, time_block, term:terms(year, month), course:courses(name)))")
+      .select("id, status, activates_on, access_until, enrollments(id, mode, status, section_id, section:class_sections!enrollments_section_id_fkey(track, start_time, time_block, term:terms(year, month), course:courses(name, program, target_score)))")
       .eq("verification_id", id)
       .maybeSingle(),
     // 이 학생의 지금 배정 — 승인은 체크한 반이 그 달의 최종 배정이 되므로(2026-09-23) 같은 달 배정을 미리 체크해 두고 보여 준다
     supabase
       .from("enrollments")
       .select(
-        "id, mode, section:class_sections!enrollments_section_id_fkey(id, term_id, track, start_time, end_time, time_block, enrollment_opens_at, closes_at, term:terms(year, month), course:courses(name)), order:enrollment_orders!enrollments_order_id_fkey(verification_id)",
+        "id, mode, section:class_sections!enrollments_section_id_fkey(id, term_id, track, start_time, end_time, time_block, enrollment_opens_at, closes_at, term:terms(year, month), course:courses(name, program, target_score)), order:enrollment_orders!enrollments_order_id_fkey(verification_id)",
       )
       .eq("student_id", v.user_id),
     // 학생 이름 · 등급 — 이름 · 등급만 주는 함수로 (`profile-names.ts`)

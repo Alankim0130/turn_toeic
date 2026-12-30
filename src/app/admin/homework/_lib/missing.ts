@@ -208,7 +208,7 @@ export function sectionSortKey(meta: ReadonlyMap<number, SectionMeta>) {
 }
 
 /** 묶음(직접 배정된 반들)의 이름 — `650+ · 주5일 10:00~12:10`. 주5일 짝은 한 줄로 합친다 (짝은 그 묶음 안에서만) */
-export function groupClasses(meta: ReadonlyMap<number, SectionMeta>, sectionIds: readonly number[]): string[] {
+export function groupClasses(meta: ReadonlyMap<number, SectionMeta>, sectionIds: readonly number[], month?: number | null): string[] {
   const key = sectionSortKey(meta);
   const list = [...sectionIds]
     .sort((a, b) => {
@@ -219,5 +219,6 @@ export function groupClasses(meta: ReadonlyMap<number, SectionMeta>, sectionIds:
     .map((id) => meta.get(id))
     .filter((s): s is SectionMeta => !!s);
   const week5 = week5SectionIds(list);
-  return collapseWeek5(list, (s) => s, week5).map((s) => sectionChip(s, week5, { withTerm: false }));
+  // `month` — 그 화면의 달. 방학달 속성반은 쌤들이 부르는 이름으로 (`750 스파르타`, 2026-12-30)
+  return collapseWeek5(list, (s) => s, week5).map((s) => sectionChip(s, week5, { withTerm: false, month }));
 }

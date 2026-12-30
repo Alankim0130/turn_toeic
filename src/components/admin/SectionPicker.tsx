@@ -3,7 +3,7 @@
 import { useId, useMemo, useState } from "react";
 import { cn, TRACK_LABEL } from "@/lib/utils";
 import { blockMinutes, buildBlockTree, dashLabel, flattenBlockTree, minutesLabel, TRACKS, tracksLabel } from "@/lib/time-blocks";
-import { isSpartaProgram, PROGRAM_LABEL, programRank } from "@/lib/timetable";
+import { isSpartaProgram, PROGRAM_LABEL, programRank, vacationSpartaName } from "@/lib/timetable";
 
 export type PickerSection = {
   id: number;
@@ -52,7 +52,8 @@ export function SectionPicker({
       const tk = termKey(s);
       const tg = terms.get(tk) ?? { label: s.term ? `${s.term.year}년 ${s.term.month}월` : null, byCourse: new Map() };
       terms.set(tk, tg);
-      const cg = tg.byCourse.get(s.course.id) ?? { course: s.course, list: [] };
+      // 방학달 속성반은 쌤들이 부르는 이름으로 (`750 스파르타` = 650반 + 850반, 2026-12-30) — 승인 · 반 배정에서 이름으로 고르다 다른 레벨 반에 넣지 않게
+      const cg = tg.byCourse.get(s.course.id) ?? { course: { ...s.course, name: vacationSpartaName(s.course, s.term?.month) ?? s.course.name }, list: [] };
       cg.list.push(s);
       tg.byCourse.set(s.course.id, cg);
     }
@@ -109,7 +110,7 @@ export function SectionPicker({
     for (const s of sections) {
       if (!picked.has(s.id) || !s.course) continue;
       const k = `${s.course.id}|${s.time_block ?? ""}`;
-      const e = by.get(k) ?? { name: s.course.name, block: s.time_block, tracks: [] };
+      const e = by.get(k) ?? { name: vacationSpartaName(s.course, s.term?.month) ?? s.course.name, block: s.time_block, tracks: [] };
       e.tracks.push(s.track);
       by.set(k, e);
     }

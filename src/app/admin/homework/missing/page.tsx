@@ -205,7 +205,7 @@ export default async function HomeworkMissingPage({ searchParams }: { searchPara
   const sentOf = (id: string) => (sentAt.has(id) ? sentLabel(sentAt.get(id)!) : null);
   const groups: MissingGroupView[] = board.map((g) => ({
     key: g.key,
-    classes: groupClasses(data.meta, g.sectionIds),
+    classes: groupClasses(data.meta, g.sectionIds, term.month),
     // 날짜별 보기는 격자를 그리지 않는다 — 칸(학생 × 수업일)은 싣지 않는다 (고르기 · 미리보기는 줄의 이름 · 안 낸 숙제만 쓴다)
     columns:
       view === "dates"
