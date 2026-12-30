@@ -11,6 +11,7 @@
  * **내 반 교재**(2026-10-02 Alan — "주5일은 4권이라서 4만원이고, 주3일과 주5일 60분이면 2권이야")는 아래 `booksForSections` 한곳이 정한다.
  */
 
+import { parseTimeBlock } from "./time-blocks";
 import { formatWon } from "./utils";
 
 export type TextbookAccount = { id: number; bank_name: string; account_no: string; holder: string; label: string | null; active: boolean; sort_order: number };
@@ -187,7 +188,15 @@ export type BookSet = "A" | "B";
 /** 교재 한 권의 자리 — 레벨 × 과목 × 과정 */
 export type BookKey = { level: number; subject: BookSubject; set: BookSet };
 /** 반 하나의 교재 칸. 시간 단위 반(60 · 70분)만 과목 · 과정이 있다 — 묶음 반 · 속성반 · 방학달 통짜 반은 비어 있다 */
-export type BookSection = { id: number; level: number | null; subject: string | null; book_set: string | null };
+export type BookSection = {
+  id: number;
+  level: number | null;
+  subject: string | null;
+  book_set: string | null;
+  /** 트랙 · 시간대 — 듣는 시간이 서로 겹치는 배정을 가린다 (`clash`, 2026-12-30). 읽어 오지 않은 반은 겹침을 보지 않는다 */
+  track?: string | null;
+  time_block?: string | null;
+};
 
 const SUBJECT_ORDER: Record<BookSubject, number> = { lc: 0, rc: 1 };
 export const bookKeyId = (k: BookKey) => `${k.level}-${k.subject}-${k.set}`;
@@ -216,24 +225,40 @@ function bookKeyOf(s: BookSection): BookKey | null {
  * 다른 반을 품는 반(묶음 · 속성반)은 품은 반들이, 아니면 그 반 자신이 교재를 갖는다.
  * 교재를 가져야 할 반에 과목이나 과정이 비어 있으면 **정하지 않는다**(`unknown`) — 방학달 통짜 반처럼 두 과목을 이어 듣는 반이거나
  * 시간표에서 아직 안 고른 것이다. 짐작해서 채우지 않는다 (그때는 학생이 직접 고른다).
+ *
+ * **듣는 시간이 서로 겹치면 `clash`** (2026-12-30 Alan "잘못들어가면 안되잖아") — 펼친 반들 중 **같은 트랙 · 겹치는 시간의 서로 다른 반**이 있다.
+ * 한 사람이 같은 시간에 두 교실에 있을 수 없으니 배정이 틀린 것이다: 1월에 `750 목표 (650+850)` 학생이 750 실전속성(750반 + 850반) 반에 붙은 채
+ * 650 시간 반에도 배정돼, 그대로 주문하면 두 반의 책이 다 들어갔다(열 권). 그때는 주문하지 않는다(`orderPlan`) — 틀린 책을 보내느니 배정부터 고친다.
+ * 2026-12 · 2027-01 운영 배정으로 재 보면 학생 168명 중 겹치는 사람은 없고(시험 배정을 한 강사 · 관리자 계정 둘뿐), 트랙 · 시간대를 읽어 오지 않은 반은 보지 않는다.
  */
 export function booksForSections(
   direct: readonly number[],
   includes: ReadonlyMap<number, readonly number[]>,
   sections: ReadonlyMap<number, BookSection>,
-): { keys: BookKey[]; unknown: boolean } {
+): { keys: BookKey[]; unknown: boolean; clash: boolean } {
   const keys = new Map<string, BookKey>();
+  const leaves = new Map<number, BookSection>();
   let unknown = false;
   for (const id of new Set(direct)) {
     const inner = includes.get(id) ?? [];
     for (const leaf of inner.length > 0 ? inner : [id]) {
       const s = sections.get(leaf);
+      if (s) leaves.set(leaf, s);
       const key = s ? bookKeyOf(s) : null;
       if (key) keys.set(bookKeyId(key), key);
       else unknown = true;
     }
   }
-  return { keys: [...keys.values()].sort(byBook), unknown };
+  return { keys: [...keys.values()].sort(byBook), unknown, clash: sectionsClash([...leaves.values()]) };
+}
+
+/** 같은 트랙 · 겹치는 시간의 서로 다른 반이 있나 (`booksForSections` 의 `clash`). 트랙 · 시간대를 모르는 반은 보지 않는다 */
+export function sectionsClash(list: readonly BookSection[]): boolean {
+  const timed = list.flatMap((s) => {
+    const span = parseTimeBlock(s.time_block);
+    return s.track && span ? [{ id: s.id, track: s.track, span }] : [];
+  });
+  return timed.some((a, i) => timed.some((b, j) => j > i && a.id !== b.id && a.track === b.track && a.span.start < b.span.end && b.span.start < a.span.end));
 }
 
 /** 교재 자리마다 등록된 교재 — 레벨 · 과목 · 과정이 같고 쓰는 중인 것. 강사가 아직 등록하지 않은 자리는 `missing` */
@@ -279,6 +304,8 @@ export type TextbookGuide = {
   missing: BookKey[];
   /** 교재를 정하지 못한 반이 있다 */
   unknown: boolean;
+  /** 듣는 시간이 서로 겹치는 반에 함께 배정돼 있다 — 배정이 틀린 것이라 주문하지 않는다 (`booksForSections`, 2026-12-30) */
+  clash: boolean;
   /** 택배로 받을 때 (배송비 포함) */
   quote: TextbookQuote;
   /** 학원에서 직접 받을 때 (현장수령 — 배송비 없음, 2026-10-07) */
@@ -292,7 +319,7 @@ export type TextbookGuide = {
  * 되살리지 말 것. 한 달에 한 건은 그대로다 (DB unique). 이미 가진 책은 주문하기 전에 선생님께 말한다.
  */
 export function textbookGuide(input: {
-  books: { keys: BookKey[]; unknown: boolean };
+  books: { keys: BookKey[]; unknown: boolean; clash?: boolean };
   items: TextbookItem[];
   accounts: TextbookAccount[];
   settings: TextbookSettings | null;
@@ -303,6 +330,7 @@ export function textbookGuide(input: {
     picked,
     missing,
     unknown: input.books.unknown,
+    clash: input.books.clash ?? false,
     quote: textbookQuote(picked, input.accounts, input.settings),
     pickupQuote: textbookQuote(picked, input.accounts, input.settings, { pickup: true }),
   };
@@ -310,7 +338,7 @@ export function textbookGuide(input: {
 
 /** 교재비 안내를 보낼 수 있나 — 내 반 교재를 다 정했고(빈 반 · 미등록 자리 없음), 새로 살 교재가 있고, 받을 계좌가 있다 */
 export function guideReady(g: TextbookGuide): boolean {
-  return !g.unknown && g.missing.length === 0 && g.picked.length > 0 && !g.quote.missingAccount;
+  return !g.clash && !g.unknown && g.missing.length === 0 && g.picked.length > 0 && !g.quote.missingAccount;
 }
 
 /**
@@ -337,6 +365,10 @@ export type OrderPlan = {
 export type OrderTerm = { id: number; label: string; ordered: boolean } & OrderPlan;
 
 export function orderPlan(g: TextbookGuide): OrderPlan {
+  // 듣는 시간이 겹치는 반에 함께 배정돼 있다 — 배정이 틀린 것이다. 두 반의 책을 다 보내지 않고 주문을 받지 않는다 (2026-12-30)
+  if (g.clash) {
+    return { locked: true, items: [], note: "배정된 반의 수업 시간이 서로 겹쳐서 교재를 정하지 못했어요. 선생님께 반 배정을 확인해 달라고 말씀해 주세요 — 고쳐지면 여기에서 주문할 수 있어요." };
+  }
   if (g.unknown || g.books.length === 0) {
     return { locked: true, items: [], note: "내 반 교재를 아직 정하지 못했어요. 강사님이 반 편성(시간표의 과목 · 과정)을 마치면 여기에서 주문할 수 있어요." };
   }

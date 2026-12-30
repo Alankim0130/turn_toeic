@@ -1,6 +1,7 @@
 import { MODE_LABEL, TRACK_LABEL } from "./utils";
 import { WEEK5_LABEL } from "./week5";
 import { KIND_CHOICE_LABEL, kindOfSections, termKeyOf, termLabelOf, type EnrollSection } from "./enroll-options";
+import { sectionCourseName } from "./timetable";
 
 /**
  * 자동 승인 뒤 학생에게 보여 줄 "어느 반에 배정됐나" 한 줄들 (2026-09-18 Alan — 팝업으로 승인된 반을 보여 주고 확인/수동신청).
@@ -26,7 +27,7 @@ export function assignedLabels(sections: readonly EnrollSection[], sectionIds: r
     out.push(
       [
         termLabelOf(termKeyOf(first.term)),
-        first.course?.name ?? "강좌",
+        sectionCourseName(first),
         kind === "rc" || kind === "lc" ? KIND_CHOICE_LABEL[kind] : null,
         trackLabel,
         first.time_block,

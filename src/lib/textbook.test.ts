@@ -260,9 +260,9 @@ describe("내 반 교재 — 시간 단위 반의 과목 × 과정에서 나온�
   });
 
   it("과목 · 과정이 빈 반은 짐작하지 않는다 — 방학달 통짜 반 · 품은 반을 못 읽은 묶음 반", () => {
-    expect(books([401])).toEqual({ keys: [], unknown: true });
+    expect(books([401])).toEqual({ keys: [], unknown: true, clash: false });
     // 품는 관계를 읽지 못하면 묶음 반이 그대로 남는다 → 정하지 않는다 (60분 반은 그대로 센다)
-    expect(books([105, 101], new Map())).toEqual({ keys: [{ level: 650, subject: "rc", set: "B" }], unknown: true });
+    expect(books([105, 101], new Map())).toEqual({ keys: [{ level: 650, subject: "rc", set: "B" }], unknown: true, clash: false });
     expect(books([999]).unknown).toBe(true);
   });
 });
@@ -649,8 +649,11 @@ describe("2026-12-08 1월 방학 반별 교재 — 반 편성대로 (Alan \"교�
  */
 describe("2026-12-30 1월 속성반 교재 — 쌤들 표 그대로 (주5일 = 월수금 + 화목금 두 반)", () => {
   // id: 월수금 1xx · 화목금 2xx. 650 · 750 은 첫 시간 A · 둘째 시간 B, 과목은 평달 배치(650 월수금 첫 시간 RC · 750 월수금 첫 시간 LC), 850 은 A (월수금 RC · 화목금 LC)
-  const hour = (id: number, level: number, subject: "lc" | "rc", book_set: "A" | "B"): [number, BookSection] => [id, { id, level, subject, book_set }];
-  const box = (id: number, level: number): [number, BookSection] => [id, { id, level, subject: null, book_set: null }];
+  // 시간 반의 시간대 — id 끝 두 자리 (01 · 02 오전, 03 · 04 · 13 · 14 오후, 05 · 06 · 15 · 16 저녁, 21 = 850)
+  const TIME: Record<number, string> = { 1: "10:00~11:00", 2: "11:10~12:10", 3: "12:30~13:30", 4: "13:40~14:40", 5: "18:30~19:30", 6: "19:40~20:40", 13: "12:30~13:30", 14: "13:40~14:40", 15: "18:30~19:30", 16: "19:40~20:40", 21: "15:40~17:00" };
+  const trackOf = (id: number) => (id < 200 ? "mwf" : "ttf");
+  const hour = (id: number, level: number, subject: "lc" | "rc", book_set: "A" | "B"): [number, BookSection] => [id, { id, level, subject, book_set, track: trackOf(id), time_block: TIME[id % 100] }];
+  const box = (id: number, level: number): [number, BookSection] => [id, { id, level, subject: null, book_set: null, track: trackOf(id), time_block: null }];
   const S = new Map<number, BookSection>([
     hour(101, 650, "rc", "A"), hour(102, 650, "lc", "B"), hour(103, 650, "rc", "A"), hour(104, 650, "lc", "B"), hour(105, 650, "rc", "A"), hour(106, 650, "lc", "B"),
     hour(201, 650, "lc", "A"), hour(202, 650, "rc", "B"), hour(203, 650, "lc", "A"), hour(204, 650, "rc", "B"), hour(205, 650, "lc", "A"), hour(206, 650, "rc", "B"),
@@ -705,13 +708,37 @@ describe("2026-12-30 1월 속성반 교재 — 쌤들 표 그대로 (주5일 = �
     expect(booksForSections(direct, includes, S).keys).toEqual(booksForSections([131, 231], includes, S).keys);
   });
 
-  it("다른 속성반에 붙은 채 제 시간 반에도 배정된 학생은 두 속성반의 책이 다 나온다 — 배정을 고쳐야 한다 (10권)", () => {
-    // 캡처의 모양: 스파르타 750+ (750반 + 850반) 12:30~17:00 + 650 12:30 · 13:40 + 850 15:40 에 직접 배정
+  it("다른 속성반에 붙은 채 제 시간 반에도 배정된 학생 — 듣는 시간이 겹쳐(`clash`) 주문을 받지 않는다 (2026-12-30 Alan \"잘못들어가면 안되잖아\")", () => {
+    // 캡처의 모양: 스파르타 750+ (750반 + 850반) 12:30~17:00 + 650 12:30 · 13:40 + 850 15:40 에 직접 배정 — 그대로 계산하면 두 반의 책이 다 나온다 (10권)
     const wrong = [151, 251, 103, 104, 203, 204, 121, 221];
-    expect(booksForSections(wrong, includes, S).keys).toHaveLength(10);
-    // 맞는 속성반(스파르타 650+)으로 옮기면 직접 배정이 남아 있어도 여섯 권
-    const moved = [141, 241, 103, 104, 203, 204, 121, 221];
-    expect(booksForSections(moved, includes, S).keys.map(bookLabel)).toEqual(["650 LC A과정", "650 LC B과정", "650 RC A과정", "650 RC B과정", "850 LC A과정", "850 RC A과정"]);
+    const books = booksForSections(wrong, includes, S);
+    expect(books.keys).toHaveLength(10);
+    expect(books.clash).toBe(true);
+    const g = textbookGuide({ books, items, accounts: [LC], settings: null });
+    const plan = orderPlan(g);
+    expect(plan.items).toEqual([]);
+    expect(plan.note).toContain("수업 시간이 서로 겹쳐서");
+    // 교재비 안내도 나가지 않는다
+    expect(guideReady(g)).toBe(false);
+    expect(textbookNotice(1, g)).toBeNull();
+    // 맞는 속성반(스파르타 650+)으로 옮기면 직접 배정이 남아 있어도 여섯 권 — 같은 반은 겹침이 아니다
+    const moved = booksForSections([141, 241, 103, 104, 203, 204, 121, 221], includes, S);
+    expect(moved.clash).toBe(false);
+    expect(moved.keys.map(bookLabel)).toEqual(["650 LC A과정", "650 LC B과정", "650 RC A과정", "650 RC B과정", "850 LC A과정", "850 RC A과정"]);
+  });
+
+  it("겹침은 같은 트랙 · 겹치는 시간의 서로 다른 반일 때만 — 보통 배정은 걸리지 않는다", () => {
+    // 주5일 속성반 · 시간 반 여덟(합반 모양) · 주5일 60분(월수금 · 화목금 같은 시간) · 이어지는 두 시간
+    for (const direct of [[141, 241], [131, 231], [101, 102, 113, 114, 201, 202, 213, 214], [101, 201], [101, 102]]) {
+      expect(booksForSections(direct, includes, S).clash).toBe(false);
+    }
+    // 같은 시간의 650 · 750 시간 반 · 겹치는 두 속성반은 겹침
+    expect(booksForSections([103, 113], includes, S).clash).toBe(true);
+    expect(booksForSections([141, 151], includes, S).clash).toBe(true);
+    expect(booksForSections([141, 142], includes, S).clash).toBe(false); // 12:30~17:00 · 15:40~20:40 는 850 15:40 같은 반을 함께 품는다 — 다른 반이 겹치지는 않는다
+    // 트랙 · 시간대를 읽어 오지 않은 반은 보지 않는다 (예전 자료 · 다른 화면)
+    const bare = new Map<number, BookSection>([[1, { id: 1, level: 650, subject: "rc", book_set: "A" }], [2, { id: 2, level: 750, subject: "lc", book_set: "A" }]]);
+    expect(booksForSections([1, 2], new Map(), bare).clash).toBe(false);
   });
 
   it("한 트랙에만 배정된 속성반 학생은 그 트랙 책만 나온다 (절반) — 속성반은 주5일 두 반 배정인지 본다", () => {

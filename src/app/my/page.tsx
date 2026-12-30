@@ -21,6 +21,7 @@ import { orderPhase } from "@/lib/enrollment-window";
 import { heldMonth } from "@/lib/verify-decision";
 import { needsVerifyCard } from "@/lib/verify-card";
 import { collapseWeek5, pairKey, studentTrackLabel, week5SectionIds, type Week5Section } from "@/lib/week5";
+import { sectionCourseName } from "@/lib/timetable";
 import { getMySchedule } from "./_lib/schedule";
 import { myHomeworkRates } from "./_lib/homework-rate";
 import {
@@ -239,7 +240,7 @@ export default async function MyPage({ searchParams }: { searchParams: Promise<{
                             e.section ? (
                               <li key={e.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
                                 <span className="font-black text-ink">{termLabel(e.section.term)}</span>
-                                <span className="font-semibold text-ink">{e.section.course?.name ?? "강좌"}</span>
+                                <span className="font-semibold text-ink">{sectionCourseName(e.section)}</span>
                                 <span className="rounded-full bg-ink px-2 py-0.5 text-xs font-bold text-white">
                                   {studentTrackLabel(e.section, week5, TRACK_LABEL)}
                                 </span>

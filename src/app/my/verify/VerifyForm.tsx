@@ -7,6 +7,7 @@ import { Alert } from "@/components/ui/Alert";
 import { Dialog } from "@/components/ui/Dialog";
 import { Icon } from "@/components/ui/Icon";
 import { cn } from "@/lib/utils";
+import { vacationSpartaName } from "@/lib/timetable";
 import {
   enrollBlockMinutes,
   enrollBlocks,
@@ -652,7 +653,8 @@ export function VerifyForm({
               )}
               <ChoiceRow
                 label="레벨"
-                options={courses.map((c) => ({ key: c.id, label: c.name }))}
+                // 방학달 속성반은 수강증의 목표 숫자와 같은 이름으로 (`750 스파르타`) — 이름이 같은 다른 속성반을 고르지 않게 (2026-12-30)
+                options={courses.map((c) => ({ key: c.id, label: vacationSpartaName(c, term ? Number(term.split("-")[1]) : null) ?? c.name }))}
                 value={courseId}
                 disabled={busy || !term}
                 empty={term ? "이 달에 열린 강좌가 없어요." : "먼저 수강월을 골라 주세요."}

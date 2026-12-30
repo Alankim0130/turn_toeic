@@ -13,6 +13,7 @@ import {
 import { bookSectionsOf, TEXTBOOK_ACCOUNT_COLS, TEXTBOOK_ITEM_COLS } from "@/lib/textbook-guide";
 import { TRACK_LABEL } from "@/lib/utils";
 import { collapseWeek5, studentTrackLabel, week5SectionIds } from "@/lib/week5";
+import { sectionCourseName } from "@/lib/timetable";
 import { getMyTextbookTerms, termLabel, type MyOrder, type MyTextbookOrder, type MyTextbookTerm } from "../../_lib/queries";
 
 type Client = Awaited<ReturnType<typeof createClient>>;
@@ -21,7 +22,7 @@ type Client = Awaited<ReturnType<typeof createClient>>;
 function termOrderLabel(t: MyTextbookTerm) {
   const week5 = week5SectionIds(t.sections);
   const rows = collapseWeek5(t.sections, (s) => s, week5);
-  const classes = rows.map((s) => [s.course?.name ?? "강좌", studentTrackLabel(s, week5, TRACK_LABEL), s.time_block].filter(Boolean).join(" "));
+  const classes = rows.map((s) => [sectionCourseName(s), studentTrackLabel(s, week5, TRACK_LABEL), s.time_block].filter(Boolean).join(" "));
   return `${termLabel(t.term)} · ${classes.join(" · ")}`;
 }
 

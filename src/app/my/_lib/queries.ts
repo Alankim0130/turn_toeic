@@ -522,7 +522,7 @@ export async function getMyTextbookOrders() {
       `id, recipient_name, phone, postal_code, address, address_detail, quantity, memo, status, tracking_no, created_at,
        term_id, items, items_total, shipping_fee, total_amount, depositor_name, pay_to, received_at, delivery_method, pickup_date, pickup_time,
        transfer_path, transfer_at,
-       section:class_sections(id, track, course:courses(name), term:terms(year, month))`,
+       section:class_sections(id, track, course:courses(name, program, target_score), term:terms(year, month))`,
     )
     .eq("user_id", user.id)
     .order("created_at", { ascending: false });

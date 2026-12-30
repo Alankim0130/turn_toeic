@@ -85,6 +85,14 @@ export function DecisionForms({
         <form action={approveAction} onSubmit={submitWithoutReset(approveAction)} className="space-y-4">
           <input type="hidden" name="verification_id" value={verificationId} />
           {approveState.error && <Alert kind="warning">{approveState.error}</Alert>}
+          {/* 수강증과 고른 반이 어긋나 막혔을 때만 (2026-12-30) — 판독이 틀렸을 수 있어, 수강증을 직접 본 스태프가 체크하면 고른 반으로 승인한다.
+              속성반과 겹치는 반을 함께 고른 것은 체크로 넘기지 못한다 (`spartaOverlapError`) */}
+          {approveState.confirm === "class" && (
+            <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm font-bold text-amber-900">
+              <input type="checkbox" name="confirm_class" className="mt-0.5 h-4 w-4 shrink-0 accent-brand-500" />
+              <span>수강증을 직접 확인했어요 — 판독이 틀렸고, 고른 반이 맞아요. 이 반으로 승인해요.</span>
+            </label>
+          )}
           {/* 스태프가 직접 고른 반이 그 달의 최종 배정이다 (2026-09-23 Alan) — 이미 그 반에 있어도 막지 않고 옮겨 온다 */}
           {current.length > 0 && (
             <Alert kind="info">

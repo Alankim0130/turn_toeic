@@ -39,6 +39,9 @@ export async function isTextbookAccountMissing(client: Client): Promise<boolean>
 export type DirectBookSection = {
   id: number;
   term_id: number;
+  /** 트랙 · 시간대 — 듣는 시간이 겹치는 배정을 가린다 (`booksForSections` 의 `clash`). 읽어 오지 않으면 겹침을 보지 않는다 */
+  track?: string | null;
+  time_block?: string | null;
   subject: string | null;
   book_set: string | null;
   course: { target_score: number | null; program?: string | null } | null;
@@ -52,7 +55,9 @@ export type DirectBookSection = {
  */
 export async function bookSectionsOf(client: Client, direct: readonly DirectBookSection[]) {
   const sections = new Map<number, BookSection>();
-  for (const s of direct) sections.set(s.id, { id: s.id, level: s.course?.target_score ?? null, subject: s.subject, book_set: s.book_set });
+  for (const s of direct) {
+    sections.set(s.id, { id: s.id, level: s.course?.target_score ?? null, subject: s.subject, book_set: s.book_set, track: s.track ?? null, time_block: s.time_block ?? null });
+  }
 
   const includes = new Map<number, number[]>();
   const mine = new Set(direct.map((s) => s.id));
@@ -72,11 +77,11 @@ export async function bookSectionsOf(client: Client, direct: readonly DirectBook
 
   const need = [...new Set([...includes.values()].flat())].filter((id) => !sections.has(id));
   if (need.length > 0) {
-    const { data, error } = await client.from("class_sections").select("id, subject, book_set, status, course:courses(target_score)").in("id", need);
+    const { data, error } = await client.from("class_sections").select("id, track, time_block, subject, book_set, status, course:courses(target_score)").in("id", need);
     if (error) console.error(`[textbook] 함께 듣는 반의 교재 칸을 읽지 못했어요: ${error.message}`);
     for (const s of data ?? []) {
       if (s.status === "draft") continue;
-      sections.set(s.id, { id: s.id, level: s.course?.target_score ?? null, subject: s.subject, book_set: s.book_set });
+      sections.set(s.id, { id: s.id, level: s.course?.target_score ?? null, subject: s.subject, book_set: s.book_set, track: s.track, time_block: s.time_block });
     }
   }
   for (const [id, inner] of includes) includes.set(id, inner.filter((x) => sections.has(x)));
@@ -90,7 +95,7 @@ async function liveSectionsOf(client: Client, userId: string) {
     .select(
       `section_id, status, mode,
        order:enrollment_orders!enrollments_order_id_fkey(status),
-       section:class_sections!enrollments_section_id_fkey(id, term_id, closes_at, subject, book_set, course:courses(target_score, program), term:terms(year, month))`,
+       section:class_sections!enrollments_section_id_fkey(id, term_id, track, time_block, closes_at, subject, book_set, course:courses(target_score, program), term:terms(year, month))`,
     )
     .eq("student_id", userId)
     .eq("mode", "live")

@@ -64,6 +64,18 @@ export function vacationSpartaName(
 }
 
 /**
+ * 반(강좌) 이름 — 방학달 속성반은 쌤들이 부르는 이름(`750 스파르타`), 그 밖에는 강좌 이름 그대로 (2026-12-30).
+ * 학생 화면도 이 이름을 쓴다: 1월 `750 목표 실전속성 (650+850)` 수강증을 낸 학생이 내 반에서 `스파르타 650+ 중급속성` 을 보면 반이 틀린 줄 안다.
+ * 반에 기수(달)와 강좌의 과정 · 레벨을 함께 읽어 온 곳에서만 바뀐다 — 없으면 강좌 이름이다.
+ */
+export function sectionCourseName(
+  s: { term?: { month: number } | null; course?: { name?: string | null; program?: string | null; target_score?: number | null } | null } | null | undefined,
+  fallback = "강좌",
+): string {
+  return vacationSpartaName(s?.course, s?.term?.month) ?? s?.course?.name ?? fallback;
+}
+
+/**
  * 랜딩 수업시간표에 카드로 세우는 과정 — 점수보장반 → 스파르타반 → 합반 속성반 → 2주완성반 (2026-10-05 Alan "랜딩 수업시간표에도 넣어줘").
  * 카드는 그 달 시간표에 그 과정 줄이 있는 레벨만 선다 (지금 2주완성은 850 하나, 합반 속성반은 방학달에만 줄이 있다)
  */

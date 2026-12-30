@@ -5,6 +5,7 @@ import { lectureAfterMyTerm, lectureListed, lectureTitle } from "@/lib/lecture";
 import { classHours, toClassHours, type ClassHour } from "@/lib/class-hours";
 import { initialDay } from "@/lib/class-day";
 import { studentTrackLabel, week5SectionIds } from "@/lib/week5";
+import { sectionCourseName } from "@/lib/timetable";
 import { isContainerProgram } from "@/lib/two-week";
 import { getMyLectures, getMyLectureSignupIds, getMyOrders, getMySectionIncludes, getMySessions, getMyStudyEligibility, liveTermIds, myDirectSectionIds, termLabel } from "./queries";
 
@@ -133,7 +134,7 @@ export async function getMySchedule() {
           // 달력은 주5일이어도 **트랙 색을 나눈다** (2026-09-17 Alan — 2026-09-16 의 "한 색" 을 뒤집었다).
           // 줄의 배지는 그대로 `주5일` 이다 — 색은 "무슨 요일에 가나", 배지는 "무엇을 등록했나"
           track: s.section!.track,
-          label: [s.section!.course?.name ?? "수업", formatTime(s.start_time) || s.section!.time_block].filter(Boolean).join(" "),
+          label: [sectionCourseName(s.section, "수업"), formatTime(s.start_time) || s.section!.time_block].filter(Boolean).join(" "),
         })),
         ...g.lectures.map((l) => ({ date: l.date, track: "lecture", label: lectureTitle(l) })),
       ],
@@ -144,7 +145,7 @@ export async function getMySchedule() {
         time: s.start_time && s.end_time ? formatTimeRange(s.start_time, s.end_time) : s.section!.time_block,
         track: studentTrackLabel(s.section!, week5, TRACK_LABEL),
         mwf: s.section!.track === "mwf",
-        course: s.section!.course?.name ?? termLabel(s.section!.term),
+        course: sectionCourseName(s.section, termLabel(s.section!.term)),
         recorded: !!s.section!.recorded,
         next: s.id === nextId,
         hours: partsOf.get(s.id) ?? [],

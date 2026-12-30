@@ -9,6 +9,7 @@ import { requireUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { isPickup, orderHint, PICKUP_PLACE, pickupDaysFrom, pickupLabel, textbookStatus } from "@/lib/textbook";
 import { formatDate, formatWon } from "@/lib/utils";
+import { sectionCourseName } from "@/lib/timetable";
 import { getMyOrders, getMyTextbookOrders, termLabel } from "../_lib/queries";
 import { TextbookForm } from "./TextbookForm";
 import { TransferUpload } from "./TransferUpload";
@@ -103,7 +104,7 @@ export default async function TextbookPage() {
                     <div className="min-w-0 flex-1 text-sm">
                       <div className="flex flex-wrap items-center gap-2">
                         {o.status === "cancelled" && <span className="rounded-full bg-line px-2.5 py-0.5 text-xs font-black text-slate">{st.label}</span>}
-                        <span className="font-bold text-ink">{o.section ? `${termLabel(o.section.term)} · ${o.section.course?.name ?? "강좌"}` : "반 정보 없음"}</span>
+                        <span className="font-bold text-ink">{o.section ? `${termLabel(o.section.term)} · ${sectionCourseName(o.section)}` : "반 정보 없음"}</span>
                         {o.total_amount > 0 && <span className="font-black tabular-nums text-ink">{formatWon(o.total_amount)}</span>}
                       </div>
                       {/* 주문완료 → 배송확인(강사 금액확인) → 배송시작(조교 배송완료) — 2026-10-02 Alan. 현장수령은 입금확인 → 수령완료 */}

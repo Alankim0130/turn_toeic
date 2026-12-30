@@ -11,9 +11,43 @@ import { approveVerificationWith } from "@/lib/approve-verification";
 import { receiptMonthMismatch, receiptMonthOf } from "@/lib/final-assignment";
 import { sendTextbookNotice } from "@/lib/textbook-guide";
 import { assignableError } from "@/lib/enrollment-window";
+import { parseReceipt } from "@/lib/receipt";
+import { hiddenFromRoster } from "@/lib/roster-accounts";
+import { getProfileNames } from "../_lib/profile-names";
+import { receiptClassError, spartaOverlapError, type PickedSection, type ReceiptClass } from "@/lib/sparta-assignment";
 import { todayKST } from "@/lib/utils";
 
-export type ActionState = { error?: string; ok?: boolean; message?: string };
+export type ActionState = {
+  error?: string;
+  ok?: boolean;
+  message?: string;
+  /** 수강증과 고른 반이 어긋나 막혔다 — 스태프가 수강증을 직접 보고 넘길 수 있다 (승인 폼이 확인 체크를 띄운다, 2026-12-30) */
+  confirm?: "class";
+};
+
+/** 반 고르기 검사에 쓰는 칸 (`sparta-assignment.ts`) */
+const PICKED_COLS = "id, term_id, track, time_block, term:terms(month), course:courses(id, name, program, target_score)" as const;
+
+/** 수강증이 말하는 반 — 원문을 다시 읽는다(괄호 짝은 2026-12-30 부터 읽어 예전 판독 결과에는 없다). 원문이 없으면 남겨 둔 판독 결과 */
+function receiptClassOf(ocrRaw: unknown, parsed: unknown): ReceiptClass | null {
+  const text = (ocrRaw as { text?: unknown } | null)?.text;
+  if (typeof text === "string" && text.trim()) {
+    const p = parseReceipt(text);
+    return { program: p.program, level: p.level, levels: p.levels, spartaPair: p.spartaPair ?? null, comboChain: p.comboChain ?? false, weekly: p.weekly };
+  }
+  if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+    const p = parsed as Record<string, unknown>;
+    return {
+      program: typeof p.program === "string" ? p.program : null,
+      level: typeof p.level === "number" ? p.level : null,
+      levels: Array.isArray(p.levels) ? p.levels.filter((n): n is number => typeof n === "number") : null,
+      spartaPair: typeof p.spartaPair === "number" ? p.spartaPair : null,
+      comboChain: p.comboChain === true,
+      weekly: typeof p.weekly === "number" ? p.weekly : null,
+    };
+  }
+  return null;
+}
 
 function revalidateAll(id: number) {
   revalidatePath("/admin");
@@ -39,7 +73,7 @@ export async function approveVerification(_prev: ActionState, formData: FormData
   if (sectionIds.length === 0) return { error: "배정할 반을 1개 이상 선택해 주세요." };
 
   const admin = createAdminClient();
-  const { data: ver } = await admin.from("enrollment_verifications").select("id, user_id, result, parsed, candidates").eq("id", id).single();
+  const { data: ver } = await admin.from("enrollment_verifications").select("id, user_id, result, parsed, candidates, ocr_raw").eq("id", id).single();
   if (!ver) return { error: "검증 기록을 찾을 수 없습니다." };
   if (ver.result === "approved") return { error: "이미 승인된 기록입니다. 정정은 아래 배정 수정에서 해 주세요." };
   // 조교는 자기 수강증을 스스로 승인하지 못한다 (2026-10-09 보안 검토 — 조교는 학생 모드에서 수강증을 올릴 수 있어, 아무 그림이나 올리고 원하는 반에 스스로 들어가는 길이었다)
@@ -55,6 +89,22 @@ export async function approveVerification(_prev: ActionState, formData: FormData
     if (months.some((m) => m == null)) return { error: "고른 반의 달을 읽지 못했어요. 새로고침한 뒤 다시 시도해 주세요." };
     const mismatch = receiptMonthMismatch(receiptMonth, months);
     if (mismatch) return { error: mismatch };
+  }
+
+  // 속성반 배정이 틀리게 들어가지 않게 (2026-12-30 Alan "잘못들어가면 안되잖아" — `sparta-assignment.ts`).
+  // 교재 · 불라방 · 숙제는 배정된 반에서 나온다: 속성반과 겹치는 다른 반을 함께 고르거나, 수강증과 다른 속성반 · 한 트랙만 고르면 승인하지 않는다.
+  // 강사 · 관리자 계정은 시험하려고 여러 반에 함께 배정하므로 보지 않는다 — 등급은 조교에게도 열린 `getProfileNames` 로 읽는다(profiles 를 직접 읽지 않는다).
+  // 등급을 못 읽으면 학생으로 보고 검사한다. 고른 반을 못 읽으면 승인하지 않는다 (읽기 오류를 "문제 없음" 으로 판정하지 않는다)
+  const owner = (await getProfileNames(await createClient(), [ver.user_id])).get(ver.user_id);
+  if (!hiddenFromRoster(owner?.role)) {
+    const { data: pickedRows, error: pickedRowsError } = await admin.from("class_sections").select(PICKED_COLS).in("id", sectionIds);
+    if (pickedRowsError || !pickedRows || pickedRows.length !== sectionIds.length) return { error: "고른 반을 읽지 못했어요. 새로고침한 뒤 다시 시도해 주세요." };
+    const pickedSections = pickedRows as PickedSection[];
+    const overlap = spartaOverlapError(pickedSections);
+    if (overlap) return { error: overlap };
+    // 수강증과 다른 반 — 판독이 틀렸을 수 있어, 수강증을 직접 보고 확인 체크를 하면 넘어간다
+    const mismatch = formData.get("confirm_class") === "on" ? null : receiptClassError(receiptClassOf(ver.ocr_raw, ver.parsed), pickedSections);
+    if (mismatch) return { error: mismatch, confirm: "class" };
   }
 
   // 승인 본체는 OCR 자동 승인과 같은 함수다 (src/lib/approve-verification.ts).
@@ -144,6 +194,28 @@ export async function updateEnrollment(_prev: ActionState, formData: FormData): 
   if (!target) return { error: "고른 반을 찾을 수 없습니다." };
   const invalid = assignableError([target, ...(sibs ?? []).flatMap((s) => (s.section ? [s.section] : []))], todayKST());
   if (invalid) return { error: invalid };
+
+  // 옮긴 뒤에도 속성반과 겹치는 다른 반이 그 달에 함께 있으면 안 된다 (2026-12-30, `spartaOverlapError`) — 그 학생의 그 달 배정 전부로 본다.
+  // 강사 · 관리자 계정(시험 배정)은 보지 않는다. 읽지 못하면 옮기지 않는다
+  if (enr.student_id) {
+    // 등급은 조교에게도 열린 `getProfileNames` 로 — 못 읽으면 학생으로 보고 검사한다
+    const who = (await getProfileNames(await createClient(), [enr.student_id])).get(enr.student_id);
+    if (!hiddenFromRoster(who?.role)) {
+      const [{ data: moved, error: movedError }, { data: others, error: othersError }] = await Promise.all([
+        admin.from("class_sections").select(PICKED_COLS).eq("id", sectionId).maybeSingle(),
+        admin
+          .from("enrollments")
+          .select(`id, section:class_sections!enrollments_section_id_fkey(${PICKED_COLS})`)
+          .eq("student_id", enr.student_id)
+          .eq("status", "active")
+          .neq("id", enrollmentId),
+      ]);
+      if (movedError || !moved || othersError) return { error: "배정을 확인하지 못했어요. 새로고침한 뒤 다시 시도해 주세요." };
+      const sameTerm = (others ?? []).flatMap((o) => (o.section && o.section.term_id === moved.term_id ? [o.section as PickedSection] : []));
+      const overlap = spartaOverlapError([moved as PickedSection, ...sameTerm]);
+      if (overlap) return { error: `${overlap} 겹치는 반의 배정을 먼저 해제해 주세요 (학생 관리의 반 배정).` };
+    }
+  }
 
   const { error } = await admin
     .from("enrollments")

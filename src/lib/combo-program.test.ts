@@ -104,6 +104,8 @@ describe("합반 속성반 — 시간표 줄", () => {
       "src/lib/timetable.ts",
       // 받아 둔 수강증의 과정 — 괄호 짝(650+850 · 750+850)은 속성반(sparta) 수강증에만 쓴다. 합반은 `comboChain` 이 먼저 가른다 (2026-12-30)
       "src/lib/held-receipt.ts",
+      // 수강증이 말하는 속성반과 고른 속성반이 같은지 — 합반(`650+750`)과 스파르타 강좌(`650+850` · `750+850`)는 다른 반이라 가른다 (2026-12-30)
+      "src/lib/sparta-assignment.ts",
       "src/app/admin/verifications/[id]/page.tsx",
       "src/components/landing/TimetableCard.tsx",
       // 반 이름표 — 합반은 바로 앞에서 강좌 이름으로 먼저 갈라진다 (`program === "combo"`)

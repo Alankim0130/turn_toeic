@@ -7,6 +7,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { assignableError, orderWindow } from "@/lib/enrollment-window";
 import { promoteToStudent } from "@/lib/student-role";
 import { todayKST } from "@/lib/utils";
+import { hiddenFromRoster } from "@/lib/roster-accounts";
+import { spartaOverlapError, type PickedSection } from "@/lib/sparta-assignment";
 import type { TablesInsert } from "@/lib/supabase/database.types";
 import { recheckAfterRename } from "@/app/my/account/recheck";
 
@@ -100,8 +102,27 @@ export async function assignSections(_prev: StudentActionState, formData: FormDa
   const { data: target } = await admin.from("profiles").select("id, name, role").eq("id", id).maybeSingle();
   if (!target) return { error: "학생을 찾을 수 없어요." };
 
-  const { data: sections } = await admin.from("class_sections").select("id, term_id, enrollment_opens_at, closes_at").in("id", sectionIds);
+  const { data: sections } = await admin
+    .from("class_sections")
+    .select("id, term_id, enrollment_opens_at, closes_at, track, time_block, term:terms(month), course:courses(id, name, program, target_score)")
+    .in("id", sectionIds);
   if (!sections || sections.length !== sectionIds.length) return { error: "고른 반을 찾을 수 없어요." };
+
+  // 속성반과 같은 트랙 · 겹치는 시간의 다른 반은 함께 배정하지 않는다 (2026-12-30 Alan "잘못들어가면 안되잖아" — `spartaOverlapError`).
+  // 속성반이 품는 시간은 저절로 열리고, 겹치는 다른 레벨 반까지 배정하면 교재주문에 두 반의 책이 다 들어간다. 고른 반 + 그 달에 이미 배정된 반으로 본다.
+  // 강사 · 관리자 계정은 시험하려고 여러 반에 함께 배정하므로 보지 않는다. 지금 배정을 읽지 못하면 배정하지 않는다
+  if (!hiddenFromRoster(target.role)) {
+    const termIds = [...new Set(sections.map((s) => s.term_id))];
+    const { data: existing, error: existingError } = await admin
+      .from("enrollments")
+      .select("id, section:class_sections!enrollments_section_id_fkey(id, term_id, track, time_block, term:terms(month), course:courses(id, name, program, target_score))")
+      .eq("student_id", id)
+      .eq("status", "active");
+    if (existingError) return { error: "지금 배정을 읽지 못했어요. 새로고침한 뒤 다시 시도해 주세요." };
+    const already = (existing ?? []).flatMap((e) => (e.section && termIds.includes(e.section.term_id) && !sectionIds.includes(e.section.id) ? [e.section as PickedSection] : []));
+    const overlap = spartaOverlapError([...(sections as PickedSection[]), ...already]);
+    if (overlap) return { error: `${overlap} 이미 배정된 반이면 먼저 그 배정을 해제해 주세요.` };
+  }
 
   // 수강증 승인과 같은 규칙 (`enrollment-window.ts`) — 한 달의 반만, 종강 전 반만, 기간 = 반의 개강일~종강일
   const today = todayKST();

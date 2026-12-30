@@ -2,7 +2,7 @@ import "server-only";
 import type { createAdminClient } from "./supabase/admin";
 import { pickCurrentTerm } from "./term-window";
 import { slotKinds, slotLabelOf } from "./timetable-month";
-import { PROGRAMS } from "./timetable";
+import { PROGRAMS, sectionCourseName } from "./timetable";
 import { lectureTitle } from "./lecture";
 import { TRACK_LABEL } from "./utils";
 import { collapseWeek5, studentTrackLabel, week5SectionIds } from "./week5";
@@ -92,7 +92,7 @@ export async function loadMyClass(): Promise<ChatMyClass> {
       termLabel(section.term),
       o.status === "preliminary" ? "예비등록(개강 전)" : "수강 중",
       "—",
-      section.course?.name ?? "강좌",
+      sectionCourseName(section),
       studentTrackLabel(section, week5, TRACK_LABEL),
       section.time_block,
       e.mode === "live" ? "(불라방)" : "(현장)",
