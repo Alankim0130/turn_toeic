@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__Supabase_8bf114a1__execute_sql",
+      "mcp__Supabase_8bf114a1__list_tables",
+      "mcp__Supabase_8bf114a1__list_projects"
+    ]
+  }
+}
