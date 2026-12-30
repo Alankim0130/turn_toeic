@@ -633,5 +633,88 @@ describe("2026-12-08 1월 방학 반별 교재 — 반 편성대로 (Alan \"교�
     expect(page).toContain("await bookSectionsOf(supabase, direct)");
     expect(page).toContain("classBookCheck(");
     expect(page).toMatch(/\.gte\("closes_at", todayKST\(\)\)\s*\.neq\("status", "draft"\)/);
+    // 속성반은 월수금 · 화목금 두 반을 한 줄(주5일)로 묶고 쌤들이 부르는 이름으로 적는다 (2026-12-30)
+    expect(page).toContain("lead.map(groupOf)");
+    expect(page).toContain("vacationSpartaName(x.course, x.term?.month) ?? x.course?.name");
+  });
+});
+
+/**
+ * 2026-12-30 쌤들 표 (Alan — 불라방 교재를 보내려다 "스파르타 반 책이 잘못 되있어서요 … 이렇게 다 맞춰줘"):
+ *   650 스파르타(650반 + 750반) = 650 rc, lc A, B + 750 rc, lc A, B (8권)
+ *   750 스파르타(650반 + 850반) = 650 rc, lc A, B + 850 rc, lc 각각 1권 (650 4권 + 850 2권)
+ *   850 스파르타(750반 + 850반) = 750 rc, lc A, B + 850 rc, lc 각각 1권 (750 4권 + 850 2권)
+ * 교재 규칙(반이 품는 시간의 과목 × 과정)은 그대로다 — **맞는 속성반에 주5일로 배정되면 이 표가 그대로 나온다**는 것을 못박는다.
+ * 품는 관계는 1월 시간표 모양의 작은 DB 에서 실제 `term_section_includes` 가 돌려준 값이다 (합반은 오전 650 · 오후 750, 스파르타는 겹치는 시간 반 + 850 15:40).
+ */
+describe("2026-12-30 1월 속성반 교재 — 쌤들 표 그대로 (주5일 = 월수금 + 화목금 두 반)", () => {
+  // id: 월수금 1xx · 화목금 2xx. 650 · 750 은 첫 시간 A · 둘째 시간 B, 과목은 평달 배치(650 월수금 첫 시간 RC · 750 월수금 첫 시간 LC), 850 은 A (월수금 RC · 화목금 LC)
+  const hour = (id: number, level: number, subject: "lc" | "rc", book_set: "A" | "B"): [number, BookSection] => [id, { id, level, subject, book_set }];
+  const box = (id: number, level: number): [number, BookSection] => [id, { id, level, subject: null, book_set: null }];
+  const S = new Map<number, BookSection>([
+    hour(101, 650, "rc", "A"), hour(102, 650, "lc", "B"), hour(103, 650, "rc", "A"), hour(104, 650, "lc", "B"), hour(105, 650, "rc", "A"), hour(106, 650, "lc", "B"),
+    hour(201, 650, "lc", "A"), hour(202, 650, "rc", "B"), hour(203, 650, "lc", "A"), hour(204, 650, "rc", "B"), hour(205, 650, "lc", "A"), hour(206, 650, "rc", "B"),
+    hour(113, 750, "lc", "A"), hour(114, 750, "rc", "B"), hour(115, 750, "lc", "A"), hour(116, 750, "rc", "B"),
+    hour(213, 750, "rc", "A"), hour(214, 750, "lc", "B"), hour(215, 750, "rc", "A"), hour(216, 750, "lc", "B"),
+    hour(121, 850, "rc", "A"), hour(221, 850, "lc", "A"),
+    box(131, 650), box(231, 650), // 합반 10:00~14:40
+    box(141, 650), box(241, 650), box(142, 650), box(242, 650), // 스파르타 650+ 12:30~17:00 · 15:40~20:40
+    box(151, 750), box(251, 750), box(152, 750), box(252, 750), // 스파르타 750+ 12:30~17:00 · 15:40~20:40
+  ]);
+  const includes = new Map<number, number[]>([
+    [131, [101, 102, 113, 114]], [231, [201, 202, 213, 214]],
+    [141, [103, 104, 121]], [241, [203, 204, 221]], [142, [121, 105, 106]], [242, [221, 205, 206]],
+    [151, [113, 114, 121]], [251, [213, 214, 221]], [152, [121, 115, 116]], [252, [221, 215, 216]],
+  ]);
+  const four = (level: number) => (["lc", "rc"] as const).flatMap((subject) => (["A", "B"] as const).map((set) => ({ level, subject, set })));
+  const items = [
+    ...[650, 750].flatMap((level) => four(level).map((k, i) => item(level * 10 + i, { level: k.level, subject: k.subject, book_set: k.set, name: `${k.level} ${k.subject} ${k.set}` }))),
+    item(8501, { level: 850, subject: "lc", book_set: "A", name: "850 lc A" }),
+    item(8502, { level: 850, subject: "rc", book_set: "A", name: "850 rc A" }),
+  ];
+  const labels = (ids: number[]) => classBookCheck([ids], includes, S, items)[0];
+
+  it("650 스파르타(합반 650반 + 750반) 주5일 — 650 넷 + 750 넷 = 8권", () => {
+    const row = labels([131, 231]);
+    expect(row.keys.map(bookLabel)).toEqual(["650 LC A과정", "650 LC B과정", "650 RC A과정", "650 RC B과정", "750 LC A과정", "750 LC B과정", "750 RC A과정", "750 RC B과정"]);
+    expect(row.unknown).toBe(false);
+    expect(row.missing).toEqual([]);
+  });
+
+  it("750 스파르타(스파르타 650+ 강좌 = 650반 + 850반) 주5일 — 650 넷 + 850 둘 = 6권 (12:30~17:00 · 15:40~20:40 둘 다)", () => {
+    for (const pair of [[141, 241], [142, 242]]) {
+      expect(labels(pair).keys.map(bookLabel)).toEqual(["650 LC A과정", "650 LC B과정", "650 RC A과정", "650 RC B과정", "850 LC A과정", "850 RC A과정"]);
+    }
+  });
+
+  it("850 스파르타(스파르타 750+ 강좌 = 750반 + 850반) 주5일 — 750 넷 + 850 둘 = 6권", () => {
+    for (const pair of [[151, 251], [152, 252]]) {
+      expect(labels(pair).keys.map(bookLabel)).toEqual(["750 LC A과정", "750 LC B과정", "750 RC A과정", "750 RC B과정", "850 LC A과정", "850 RC A과정"]);
+    }
+  });
+
+  it("학생 주문도 같은 계산이다 — 주5일 750 스파르타 학생의 주문은 여섯 권 · 6만 원 (교재 한 권 만 원일 때)", () => {
+    const g = textbookGuide({ books: booksForSections([141, 241], includes, S), items, accounts: [LC], settings: null });
+    const plan = orderPlan(g);
+    expect(plan.items.map((i) => i.name).sort()).toEqual(["650 lc A", "650 lc B", "650 rc A", "650 rc B", "850 lc A", "850 rc A"]);
+    expect(plan.note).toBe("내 반에 맞춰 정해진 교재 6권이에요.");
+  });
+
+  it("속성반이 품는 시간 반에 직접 배정된 학생(시간을 하나씩 고른 수동 신청)도 같은 책이 나온다 — 합반 시간 여덟 반 = 8권", () => {
+    const direct = [101, 102, 113, 114, 201, 202, 213, 214];
+    expect(booksForSections(direct, includes, S).keys).toEqual(booksForSections([131, 231], includes, S).keys);
+  });
+
+  it("다른 속성반에 붙은 채 제 시간 반에도 배정된 학생은 두 속성반의 책이 다 나온다 — 배정을 고쳐야 한다 (10권)", () => {
+    // 캡처의 모양: 스파르타 750+ (750반 + 850반) 12:30~17:00 + 650 12:30 · 13:40 + 850 15:40 에 직접 배정
+    const wrong = [151, 251, 103, 104, 203, 204, 121, 221];
+    expect(booksForSections(wrong, includes, S).keys).toHaveLength(10);
+    // 맞는 속성반(스파르타 650+)으로 옮기면 직접 배정이 남아 있어도 여섯 권
+    const moved = [141, 241, 103, 104, 203, 204, 121, 221];
+    expect(booksForSections(moved, includes, S).keys.map(bookLabel)).toEqual(["650 LC A과정", "650 LC B과정", "650 RC A과정", "650 RC B과정", "850 LC A과정", "850 RC A과정"]);
+  });
+
+  it("한 트랙에만 배정된 속성반 학생은 그 트랙 책만 나온다 (절반) — 속성반은 주5일 두 반 배정인지 본다", () => {
+    expect(booksForSections([141], includes, S).keys.map(bookLabel)).toEqual(["650 LC B과정", "650 RC A과정", "850 RC A과정"]);
   });
 });

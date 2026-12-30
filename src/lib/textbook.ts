@@ -257,14 +257,16 @@ export type ClassBookRow = { id: number; keys: BookKey[]; unknown: boolean; miss
  * 정하지 못한 반(시간표의 과목 · 과정이 빔)과 등록 안 된 자리가 있으면 그 반 학생은 주문하지 못한다(`orderPlan`) — 등록 시작 전에 여기서 본다.
  */
 export function classBookCheck(
-  sectionIds: readonly number[],
+  /** 반 하나, 또는 **함께 듣는 반 묶음**(주5일 = 월수금 + 화목금 두 반 — 속성반은 주5일 과정이라 두 트랙의 책을 합쳐 한 줄로 본다, 2026-12-30). 줄의 id 는 묶음의 첫 반 */
+  sectionIds: readonly (number | readonly number[])[],
   includes: ReadonlyMap<number, readonly number[]>,
   sections: ReadonlyMap<number, BookSection>,
   items: TextbookItem[],
 ): ClassBookRow[] {
-  return sectionIds.map((id) => {
-    const { keys, unknown } = booksForSections([id], includes, sections);
-    return { id, keys, unknown, missing: itemsForBooks(items, keys).missing };
+  return sectionIds.map((entry) => {
+    const ids = typeof entry === "number" ? [entry] : [...entry];
+    const { keys, unknown } = booksForSections(ids, includes, sections);
+    return { id: ids[0], keys, unknown, missing: itemsForBooks(items, keys).missing };
   });
 }
 

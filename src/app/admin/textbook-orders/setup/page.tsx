@@ -7,6 +7,8 @@ import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { bookLabel, classBookCheck, defaultAccount, textbookAccountMissing, type TextbookAccount, type TextbookItem, type TextbookSettings } from "@/lib/textbook";
 import { bookSectionsOf } from "@/lib/textbook-guide";
+import { isSpartaProgram, vacationSpartaName } from "@/lib/timetable";
+import { WEEK5_LABEL, week5SectionIds } from "@/lib/week5";
 import { cn, formatWon, todayKST, TRACK_LABEL } from "@/lib/utils";
 import {
   deleteTextbookAccount,
@@ -64,14 +66,23 @@ export default async function TextbookSetupPage({ searchParams }: { searchParams
   // 반별 교재 점검 (2026-12-08 Alan "반편성에 항상 기반을 둬서 … 교재 배송 주문 실수 안 일어나도록") — 종강 전 반마다 학생 주문 화면과 같은 계산
   const { data: openSections, error: sectionsError } = await supabase
     .from("class_sections")
-    .select("id, term_id, track, time_block, subject, book_set, status, course:courses(name, target_score, program), term:terms(year, month)")
+    .select("id, term_id, course_id, track, time_block, subject, book_set, status, course:courses(name, target_score, program), term:terms(year, month)")
     .gte("closes_at", todayKST())
     .neq("status", "draft");
   const direct = (openSections ?? []).filter((x) => x.term);
   const bookCheck = itemsError || sectionsError ? null : await bookSectionsOf(supabase, direct);
+  // 속성반(스파르타 · 합반)은 주5일 과정이다 — 월수금 · 화목금 두 반을 **한 줄**로 묶어 두 트랙의 책을 합쳐 보여 준다 (2026-12-30 Alan "스파르타반 다시 한번 보여줘" —
+  // 쌤들 표가 주5일 합계다: 650 스파르타 8권 · 750 스파르타 650 4권 + 850 2권 · 850 스파르타 750 4권 + 850 2권). 짝이 없는 속성반 · 다른 반은 예전처럼 반마다 한 줄
+  const week5 = week5SectionIds(direct.filter((x) => isSpartaProgram(x.course?.program)));
+  const pairKeyOf = (x: (typeof direct)[number]) => `${x.term_id}|${x.course_id}|${x.time_block}`;
+  const partnerOf = new Map<string, number[]>();
+  for (const x of direct) if (week5.has(x.id)) partnerOf.set(pairKeyOf(x), [...(partnerOf.get(pairKeyOf(x)) ?? []), x.id]);
+  // 줄의 대표는 월수금 반 — 화목금 반은 그 줄에 합쳐져 따로 서지 않는다
+  const lead = direct.filter((x) => !week5.has(x.id) || x.track === "mwf");
+  const groupOf = (x: (typeof direct)[number]) => (week5.has(x.id) ? [x.id, ...(partnerOf.get(pairKeyOf(x)) ?? []).filter((id) => id !== x.id)] : [x.id]);
   const checkRows = bookCheck
     ? classBookCheck(
-        direct.map((x) => x.id),
+        lead.map(groupOf),
         bookCheck.includes,
         bookCheck.sections,
         ((items ?? []) as TextbookItem[]).filter((i) => i.active),
@@ -83,7 +94,7 @@ export default async function TextbookSetupPage({ searchParams }: { searchParams
     .map(([termId, term]) => ({
       termId,
       label: `${term.year}년 ${term.month}월`,
-      rows: direct
+      rows: lead
         .filter((x) => x.term_id === termId)
         .sort(
           (a, b) =>
@@ -92,7 +103,13 @@ export default async function TextbookSetupPage({ searchParams }: { searchParams
             (a.time_block ?? "").localeCompare(b.time_block ?? "") ||
             a.track.localeCompare(b.track),
         )
-        .map((x) => ({ ...rowOf.get(x.id)!, label: [x.course?.name ?? "강좌", TRACK_LABEL[x.track] ?? x.track, x.time_block].filter(Boolean).join(" ") })),
+        .map((x) => ({
+          ...rowOf.get(x.id)!,
+          // 방학달 속성반은 쌤들이 부르는 이름으로 (`750 스파르타` — `vacationSpartaName`), 두 트랙을 묶은 줄은 `주5일`
+          label: [vacationSpartaName(x.course, x.term?.month) ?? x.course?.name ?? "강좌", week5.has(x.id) ? WEEK5_LABEL : (TRACK_LABEL[x.track] ?? x.track), x.time_block]
+            .filter(Boolean)
+            .join(" "),
+        })),
     }));
 
   return (
