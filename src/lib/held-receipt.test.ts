@@ -59,11 +59,24 @@ describe("받아 둔 다음 달 수강증 다시 맞추기 (2026-09-22 Alan — 
     expect(matchSections({ ...toMatchInput(noMonth), courseMonth: 10 }, sepOnly).result.kind).toBe("none");
   });
 
+  it("괄호 짝이 읽힌 속성반 수강증은 짝의 앞 숫자 속성반이 열리면 다시 맞춘다 — 목표 숫자의 속성반을 기다리지 않는다 (2026-12-30)", () => {
+    const S650 = { id: 91, name: "스파르타 650+ 중급속성", program: "sparta", target_score: 650 };
+    const S750 = { id: 92, name: "스파르타 750+ 실전속성", program: "sparta", target_score: 750 };
+    const JAN = { year: 2027, month: 1 };
+    // 1월 `750 목표 실전속성 (650+850)` — 650 중급속성(650+850) 반을 기다린다
+    const jan750: StoredParsed = { level: 750, levels: [750], courseLevel: 750, program: "sparta", spartaPair: 650 };
+    expect(heldReady(1, jan750, [sec(JAN, "mwf", S750, "12:30~17:00")])).toBe(false);
+    expect(heldReady(1, jan750, [sec(JAN, "mwf", S650, "12:30~17:00")])).toBe(true);
+    // 짝이 없는 기록은 예전처럼 목표 숫자
+    expect(heldReady(1, { ...jan750, spartaPair: null }, [sec(JAN, "mwf", S750, "12:30~17:00")])).toBe(true);
+  });
+
   it("빠진 칸은 '못 읽음' 으로 채운다 — 대조가 알아서 멈춘다", () => {
     const input = toMatchInput({});
     // weeks(기간 숫자, 2026-10-05)도 예전 기록에는 없다 — "못 읽음" 이라 2주완성이 열리는 자리면 사람이 본다
     // comboChain(650+750 합반 표기, 2026-12-11)도 예전 기록에는 없다 — 없으면 합반이 아닌 것으로 본다
-    expect(input).toEqual({ level: null, levels: [], courseLevel: null, comboChain: false, program: "score", weekly: null, tracks: [], time: null, courseMonth: null, startMonth: null, weeks: null });
+    // spartaPair(속성반 괄호 짝, 2026-12-30)도 예전 기록에는 없다 — "못 읽음" 이라 합반이 열리는 달의 속성반 수강증은 사람이 본다
+    expect(input).toEqual({ level: null, levels: [], courseLevel: null, comboChain: false, spartaPair: null, program: "score", weekly: null, tracks: [], time: null, courseMonth: null, startMonth: null, weeks: null });
     expect(matchSections(input, [sec(OCT, "mwf", C650, "10:00~12:10")]).result.kind).toBe("none");
   });
 

@@ -72,6 +72,14 @@ export type ParsedReceipt = {
    * 이것이 있으면 대조가 멈추고 사람이 본다 (`matchSections`). 합반 실물 수강증을 아직 못 봤다
    */
   comboChain?: boolean;
+  /**
+   * 속성반 수강증의 **괄호 짝** `(650+850)` · `(750+850)` 에서 앞 숫자 — 그 속성반이 함께 듣는 두 레벨이다 (2026-12-30).
+   * 방학달 수강증은 과정 이름이 평달과 다르다 — 1월 `750 목표 · 실전속성 · 프리미어반 (650+850)` 은 650반 + 850반을 듣는데,
+   * 이름(실전속성 = 750)으로 맞추면 사이트의 750 실전속성(750+850) 반에 붙어 **교재 · 불라방이 다른 레벨로** 나갔다
+   * (쌤들 "750 스파르타는 650 4권 + 850 2권 · 850 스파르타는 750 4권 + 850 2권"). 짝이 읽히면 **목표 숫자 · 과정 이름보다 짝이 먼저다** (`matchSections`).
+   * 둘 다 읽혔거나 없으면 null. `650+750` 은 합반(`comboChain`)이다
+   */
+  spartaPair?: 650 | 750 | null;
   program: Program;
   /**
    * 수강요일 줄의 기간 숫자 `[N주-` (2026-10-05) — 한 달 과정 4 · 2주완성 2. 또렷이 하나로 읽혔을 때만, 아니면 null.
@@ -406,6 +414,16 @@ function parseLevels(compact: string): { levels: number[]; font7: boolean } {
  */
 const COMBO_CHAIN = /(?<![\d,:])650[+＋]750(?![\d,:])/;
 
+/**
+ * 속성반의 괄호 짝 — `650+850` · `750+850` (합반 `650+750` 과 같은 꼴, 금액 · 시각에 붙은 숫자는 아니다). 앞 숫자를 돌려준다.
+ * 변형마다 다르게 읽혀 두 짝이 함께 나오면 모른다(null) — 어느 쪽인지 골라 넣지 않는다
+ */
+const SPARTA_PAIR = /(?<![\d,:])(650|750)[+＋]850(?![\d,:])/g;
+export function parseSpartaPair(compact: string): 650 | 750 | null {
+  const found = new Set([...compact.matchAll(SPARTA_PAIR)].map((m) => Number(m[1])));
+  return found.size === 1 ? ([...found][0] as 650 | 750) : null;
+}
+
 /** 원문 어디든 적힌 레벨 숫자 (카드 칸을 못 읽었을 때) */
 function anyLevels(compact: string): number[] {
   // 앞뒤에 숫자·콜론이 붙으면 레벨이 아니다 — "16:50" 의 6:50, "1650원" 의 650 을 걸러낸다.
@@ -630,11 +648,13 @@ export function parseReceipt(raw: string): ParsedReceipt {
   // 과정 — 2주완성 표기가 먼저, 그다음 프리미어 · 스파르타 · 중급속성 · 실전속성 중 하나라도 있으면 스파르타반
   // 650+750 합반 속성반(`프리미어반 (650+750)`)은 합반(combo)이다 (2026-12-29 실물 수강증 — Alan "650+750 반도 만들어놨는데 왜 안되는거야?")
   const comboChain = COMBO_CHAIN.test(compact);
+  // 괄호 짝 `(650+850)` · `(750+850)` — 그 속성반이 함께 듣는 두 레벨 (2026-12-30). 합반 표기가 있으면 합반이 먼저다
+  const spartaPair = comboChain ? null : parseSpartaPair(compact);
   const program: Program = twoWeek
     ? "twoweek"
     : comboChain
       ? "combo"
-      : RECEIPT_KEYWORDS.spartaWords.some((w) => fuzzyIncludes(compact, w, 1))
+      : spartaPair != null || RECEIPT_KEYWORDS.spartaWords.some((w) => fuzzyIncludes(compact, w, 1))
         ? "sparta"
         : "score";
   // 과정명이 레벨을 말해 준다 (중급속성 = 650, 실전속성 = 750). 숫자를 못 읽었을 때 대신 쓰고, 읽었는데 다르면 경고
@@ -643,6 +663,7 @@ export function parseReceipt(raw: string): ParsedReceipt {
 
   const { levels, font7 } = parseLevels(compact);
   if (comboChain) warnings.push("650+750 합반 속성반 수강증으로 봤어요");
+  if (program === "sparta" && spartaPair != null) warnings.push(`속성반 괄호 짝 ${spartaPair}+850 으로 반을 찾아요 (${spartaPair}반 + 850반)`);
   if (font7) warnings.push("레벨 칸의 7 이 글꼴 때문에 비틀려 읽혀(150 꼴) 750 으로 봤어요");
   let level = levels[0] ?? null;
   if (level == null && courseLevel != null) {
@@ -678,6 +699,7 @@ export function parseReceipt(raw: string): ParsedReceipt {
     level,
     courseLevel,
     comboChain,
+    spartaPair: program === "sparta" ? spartaPair : null,
     program,
     weeks: period.weeks,
     times,
@@ -698,11 +720,17 @@ export function parseReceipt(raw: string): ParsedReceipt {
  * 이름은 자동 승인 조건(G3)인데 멈추는 기준에 없어서, 첫 변형이 이름만 잘못 읽으면 더 또렷한 변형을 읽지 않고 검토로 보냈다.
  * 이름이 수강증에 없으면(남의 수강증) 변형을 다 읽는다 — 느려질 뿐 결과는 같다.
  */
-export function readEnoughFor(studentName: string | null | undefined, opts: { periodKeys?: ReadonlySet<string> } = {}): (text: string) => boolean {
+export function readEnoughFor(
+  studentName: string | null | undefined,
+  opts: { periodKeys?: ReadonlySet<string>; spartaPair?: boolean } = {},
+): (text: string) => boolean {
   return (text) => {
     const p = parseReceipt(text);
     if (!parsedComplete(p)) return false;
     if (studentName && !receiptHasName(text, studentName)) return false;
+    // 속성반이 셋인 달(합반이 열리는 방학달)의 속성반 수강증은 괄호 짝(`650+850` · `750+850`)까지 읽혀야 멈춘다 (2026-12-30) —
+    // 그 달은 과정 이름이 평달과 달라 짝 하나로 반이 갈린다 (`matchSections`). 평달 수강증에는 짝이 없어 예전처럼 첫 변형에서 멈춘다
+    if (opts.spartaPair && p.program === "sparta" && p.spartaPair == null) return false;
     // 같은 레벨 · 시간에 2주완성 반이 열려 있으면 기간 숫자(`[4주-` · `[2주-`)까지 또렷해야 멈춘다 (2026-10-05) — 그 숫자 하나로
     // 한 달 반과 앞 절반 반이 갈린다. 다른 수강증은 예전처럼 첫 변형에서 멈춘다 (교실에서 한꺼번에 올릴 때 느려지지 않게)
     if (opts.periodKeys?.has(periodKey(p.level!, p.time!.timeBlock)) && p.weeks == null && !p.compact.includes(RECEIPT_KEYWORDS.twoWeek)) return false;

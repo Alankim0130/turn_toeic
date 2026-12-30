@@ -385,6 +385,20 @@ describe("receiptComplete — 판정 키가 다 읽혔는가 (OCR 이 남은 변
     expect(receiptComplete(FULL.replace("수강시간 10:00~12:10", ""))).toBe(false);
     expect(receiptComplete(FULL.replace("650 목표\n", "").replace("역전토익 [종합반]", "역전토익 [종합반]"))).toBe(false);
   });
+
+  // 2026-12-30 — 합반(650+750)이 열리는 달은 속성반이 셋이고 과정 이름이 평달과 다르다. 괄호 짝 하나로 반이 갈려 짝까지 읽혀야 멈춘다
+  it("합반이 열린 달의 속성반 수강증은 괄호 짝(650+850 · 750+850)까지 읽혀야 멈춘다 — 다른 수강증 · 평달은 예전대로", () => {
+    const SPARTA = FULL.replace("650 목표", "750 목표\n레벨 실전속성").replace("주5일 (월18회 라이브방송)", "주5일 프리미어반 (월18회 라이브방송)").replace("10:00~12:10", "12:30~17:00");
+    const PAIRED = SPARTA.replace("프리미어반 (월18회", "프리미어반 (650+850) (월18회");
+    expect(parseReceipt(SPARTA).program).toBe("sparta");
+    expect(parseReceipt(PAIRED).spartaPair).toBe(650);
+    expect(readEnoughFor(null, { spartaPair: true })(SPARTA)).toBe(false);
+    expect(readEnoughFor(null, { spartaPair: true })(PAIRED)).toBe(true);
+    // 합반이 없는 달(평달) — 속성반 수강증에 짝이 없어도 첫 변형에서 멈춘다
+    expect(readEnoughFor(null)(SPARTA)).toBe(true);
+    // 점수보장반 수강증은 그 달에도 그대로
+    expect(readEnoughFor(null, { spartaPair: true })(FULL)).toBe(true);
+  });
 });
 
 describe("캡처 시각 (현재시간 줄)", () => {

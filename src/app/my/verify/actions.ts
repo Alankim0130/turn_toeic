@@ -15,7 +15,7 @@ import { parseReceipt, readEnoughFor, receiptCourseMonth, receiptHasName, receip
 import { hasMonth, prevMonthToAsk } from "@/lib/prev-month-receipt";
 import { nameMismatchOf, type NameMismatch } from "@/lib/name-mismatch";
 import { readReceiptText, tesseractOcr } from "@/lib/ocr";
-import { matchSections, twoWeekSpots } from "@/lib/match-sections";
+import { hasComboSection, matchSections, twoWeekSpots } from "@/lib/match-sections";
 import { assignedLabels } from "@/lib/assigned-label";
 import { approveVerificationWith } from "@/lib/approve-verification";
 import { receiptFlags, type FlagInput } from "@/lib/verify-flags";
@@ -148,7 +148,14 @@ type ReadReceipt = ReadOk | ReadFail;
  * 올라온 수강증을 서버에서 읽는다 (tesseract.js, `src/lib/ocr.ts`).
  * **못 읽어도 접수는 된다** — 스태프 검토로 간다 (`decideVerification`). 사유만 `ocr_raw` 에 남긴다.
  */
-async function readReceipt(admin: Admin, filePath: string, studentName: string | null, periodKeys?: ReadonlySet<string>): Promise<ReadReceipt> {
+async function readReceipt(
+  admin: Admin,
+  filePath: string,
+  studentName: string | null,
+  periodKeys?: ReadonlySet<string>,
+  /** 열린 반에 합반(650+750)이 있다 — 그 달 속성반 수강증은 괄호 짝(650+850 · 750+850)까지 읽는다 (2026-12-30, `readEnoughFor`) */
+  spartaPair = false,
+): Promise<ReadReceipt> {
   const { data: file, error } = await admin.storage.from("receipts").download(filePath);
   if (error || !file) {
     console.error(`[ocr] 수강증 파일을 내려받지 못했어요: ${error?.message ?? "no file"}`);
@@ -160,7 +167,7 @@ async function readReceipt(admin: Admin, filePath: string, studentName: string |
   // 판독은 판정 키에 더해 **학생 이름까지** 읽혀야 멈춘다 (`readEnoughFor`) — 이름이 자동 승인 조건이다.
   // 2주완성이 열리는 레벨 · 시간이면 기간 숫자(4주 · 2주)까지 (2026-10-05 — `periodKeys` = `twoWeekSpots`).
   // 화면 색(팔레트)은 2026-10-06 부터 재지 않는다 (Alan "화면색상으로 위조를 잡아내는거는 안해도 괜찮을 것 같아" — `verify-flags.ts`)
-  const outcome = await readReceiptText({ bytes, mimeType: file.type, filePath, enough: readEnoughFor(studentName, { periodKeys }) });
+  const outcome = await readReceiptText({ bytes, mimeType: file.type, filePath, enough: readEnoughFor(studentName, { periodKeys, spartaPair }) });
   if (!outcome.ok) return { ok: false, ocr: { engine: tesseractOcr.name, error: outcome.reason }, hash };
   const ocr = outcome.result;
 
@@ -180,12 +187,12 @@ async function readReceipt(admin: Admin, filePath: string, studentName: string |
 
 /** 스태프 화면에 보여 줄 판독 결과. 원문은 ocr_raw 에 있으니 여기서는 뺀다 */
 function parsedSummary({ parsed, nameMatches }: ReadOk) {
-  const { gates, mode, modeEvidence, card, brandExact, weekly, tracks, levels, level, courseLevel, comboChain, program, weeks, times, time, months, tuition, warnings } = parsed;
+  const { gates, mode, modeEvidence, card, brandExact, weekly, tracks, levels, level, courseLevel, comboChain, spartaPair, program, weeks, times, time, months, tuition, warnings } = parsed;
   // capturedAt 은 **중복 검사가 다시 읽는 값**이라 반드시 남긴다 (`parsed->>capturedAt`).
   // 수강월(배지 · 개강일 달)은 반 대조가 쓴 값이라 스태프가 "왜 이 달 반인가" 를 볼 수 있게 남긴다 (2026-09-22 — 예전에는 빠져 있었다)
   const { capturedOn, capturedAt, courseMonth, startMonth } = parsed;
   return {
-    gates, mode, modeEvidence, card, brandExact, weekly, tracks, levels, level, courseLevel, comboChain, program, weeks, times, time, months, courseMonth, startMonth,
+    gates, mode, modeEvidence, card, brandExact, weekly, tracks, levels, level, courseLevel, comboChain, spartaPair, program, weeks, times, time, months, courseMonth, startMonth,
     tuition, warnings, nameMatches, capturedOn, capturedAt,
   };
 }
@@ -316,7 +323,7 @@ export async function submitVerification(input: { filePath: string }): Promise<S
   const sections = openSections ?? [];
   const spots = twoWeekSpots(sections, twoWeekSlots);
 
-  const outcome = await readReceipt(admin, filePath, profile?.name ?? null, spots);
+  const outcome = await readReceipt(admin, filePath, profile?.name ?? null, spots, hasComboSection(sections));
   const read = outcome.ok ? outcome : null;
   const decided = decideVerification(read?.parsed ?? null, openTermsOf(sections), todayKST());
   const decision: VerifyDecision = sectionsUnread && decided.kind === "upcoming" ? { kind: "review" } : decided;
@@ -493,7 +500,7 @@ export async function submitManualVerification(input: {
   // 알 수 없는 신호다. 거절은 하지 않는다. 신호가 하나라도 있으면 자동 등업도 하지 않고(2026-12-22 부터 수동도 자동 등업 — 아래) 승인 화면에 적는다.
   // 읽은 레벨·시간·이름도 함께 남아 스태프가 학생이 고른 반과 수강증을 맞대 볼 수 있다
   const spots = twoWeekSpots(sections, twoWeekSlots);
-  const outcome = await readReceipt(admin, filePath, profile?.name ?? null, spots);
+  const outcome = await readReceipt(admin, filePath, profile?.name ?? null, spots, hasComboSection(sections));
   const read = outcome.ok ? outcome : null;
   const flags = await receiptFlags(admin, flagInput(user.id, outcome, resolved.sectionIds));
   // 수강증이 가리키는 반 — 수강증만 올리기와 같은 대조. 학생이 고른 반과 같아야 자동 등업한다 (2026-12-22)

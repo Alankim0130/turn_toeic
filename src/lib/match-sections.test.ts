@@ -198,8 +198,9 @@ describe("방학달 시간표로 만든 반 — 새 수강증이 그 달 반에 
   for (const tb of ["10:00~12:10", "12:30~14:40", "17:00~19:10"]) both(JAN, C650, tb);
   for (const tb of ["10:00~12:10", "12:30~14:40", "17:00~19:10"]) both(JAN, C750, tb);
   both(JAN, C850, "12:30~14:40");
-  for (const tb of ["12:30~16:50", "15:30~19:10", "10:00~13:30"]) both(JAN, S650, tb);
-  for (const tb of ["12:30~16:50", "10:00~14:40", "10:00~13:30"]) both(JAN, S750, tb);
+  // + 2027년 1월 실제 시간표의 속성반 시각 (12:30~17:00 · 15:40~20:40 — 중급속성 · 실전속성 둘 다)
+  for (const tb of ["12:30~16:50", "15:30~19:10", "10:00~13:30", "12:30~17:00", "15:40~20:40"]) both(JAN, S650, tb);
+  for (const tb of ["12:30~16:50", "10:00~14:40", "10:00~13:30", "12:30~17:00", "15:40~20:40"]) both(JAN, S750, tb);
   both(JAN, K650, "10:00~14:40");
   // 2월 — 시간표가 1월과 다르다 (예: 650 이 09:30 으로 당겨짐)
   both(FEB, C650, "09:30~11:40");
@@ -222,15 +223,77 @@ describe("방학달 시간표로 만든 반 — 새 수강증이 그 달 반에 
     expect(matchSections(p, V).result).toEqual({ kind: "match", sectionIds: pair(JAN, 2, "17:00~19:10"), term: "2027-01" });
   });
 
-  it("1월 중급속성(프리미어반) 200분 12:30~16:50 — 스파르타 650 반에만 붙는다 (650·850 권한은 DB 가 연다)", () => {
-    const p = receipt(["01월 과정", "역전토익 [종합반] 프리미어반", "650 목표 중급속성", "강의실 본관 701호", "수강요일 [4주-01/05] 주5일 (월18회) 프리미어반", "수강시간 12:30~16:50"]);
+  it("1월 중급속성(프리미어반) 200분 12:30~16:50 — 괄호 짝 (650+850) 이 있으면 스파르타 650 반에만 붙는다 (650·850 권한은 DB 가 연다)", () => {
+    const p = receipt(["01월 과정", "역전토익 [종합반] 프리미어반", "650 목표 중급속성", "강의실 본관 701호", "수강요일 [4주-01/05] 주5일 (월18회) 프리미어반 (650+850)", "수강시간 12:30~16:50"]);
     expect(p.program).toBe("sparta");
+    expect(p.spartaPair).toBe(650);
     expect(matchSections(p, V).result).toEqual({ kind: "match", sectionIds: pair(JAN, 4, "12:30~16:50"), term: "2027-01" });
   });
 
-  it("1월 실전속성 240분 10:00~14:40 — 같은 10:00 시작이어도 180분 반(10:00~13:30)이 아니라 240분 반", () => {
-    const p = receipt(["01월 과정", "역전토익 [종합반] 프리미어반", "750 목표 실전속성", "강의실 본관 701호", "수강요일 [4주-01/05] 주5일 (월18회) 프리미어반", "수강시간 10:00~14:40"]);
+  it("1월 실전속성 240분 10:00~14:40 — 괄호 짝 (750+850) 이 있으면 같은 10:00 시작이어도 180분 반(10:00~13:30)이 아니라 240분 반", () => {
+    const p = receipt(["01월 과정", "역전토익 [종합반] 프리미어반", "750 목표 실전속성", "강의실 본관 701호", "수강요일 [4주-01/05] 주5일 (월18회) 프리미어반 (750+850)", "수강시간 10:00~14:40"]);
     expect(matchSections(p, V).result).toEqual({ kind: "match", sectionIds: pair(JAN, 5, "10:00~14:40"), term: "2027-01" });
+  });
+
+  describe("속성반은 괄호 짝으로 반을 찾는다 (2026-12-30 쌤들 — \"750 스파르타는 650 4권 + 850 2권 · 850 스파르타는 750 4권 + 850 2권\")", () => {
+    // 1월 실물 모양 (지어낸 이름): `750 목표` · 레벨 칸 `실전속성` · 수강요일 `주5일 프리미어반 (650+850) (월18회 라이브방송)` · 12:30~17:00
+    const jan750 = (time: string) =>
+      receipt(["01월 과정", "역전토익 [종합반]", "750 목표", "레벨 실전속성", "강의실 온라인 강의", "수강요일 [4주-01/04] 주5일 프리미어반", "(650+850) (월18회 라이브방송)", `수강시간 ${time}`]);
+
+    it("1월 `750 목표 실전속성 (650+850)` 은 650 중급속성(650+850) 반에 — 이름이 같은 750 실전속성(750+850) 반이 아니다", () => {
+      for (const time of ["12:30~17:00", "15:40~20:40"]) {
+        const p = jan750(time);
+        expect(p.level).toBe(750);
+        expect(p.courseLevel).toBe(750);
+        expect(p.program).toBe("sparta");
+        expect(p.spartaPair).toBe(650);
+        expect(p.mode).toBe("live");
+        expect(matchSections(p, V).result).toEqual({ kind: "match", sectionIds: pair(JAN, 4, time), term: "2027-01" });
+      }
+    });
+
+    it("1월 `850 목표 (750+850)` 은 750 실전속성(750+850) 반에 — 850 속성반이 없다고 멈추지 않는다 (과정 이름이 레벨과 달라도)", () => {
+      const p = receipt(["01월 과정", "역전토익 [종합반]", "850 목표", "레벨 실전속성", "강의실 본관 701호", "수강요일 [4주-01/04] 주5일 프리미어반 (750+850) (월18회)", "수강시간 12:30~17:00"]);
+      expect(p.level).toBe(850);
+      expect(p.spartaPair).toBe(750);
+      expect(matchSections(p, V).result).toEqual({ kind: "match", sectionIds: pair(JAN, 5, "12:30~17:00"), term: "2027-01" });
+      // 과정 이름 없이 `프리미어` 낱말도 못 읽었어도 짝이 있으면 속성반이다
+      const bare = receipt(["01월 과정", "역전토익 [종합반]", "850 목표", "강의실 본관 701호", "수강요일 [4주-01/04] 주5일 (750+850) (월18회)", "수강시간 15:40~20:40"]);
+      expect(bare.program).toBe("sparta");
+      expect(matchSections(bare, V).result).toEqual({ kind: "match", sectionIds: pair(JAN, 5, "15:40~20:40"), term: "2027-01" });
+    });
+
+    it("짝을 못 읽은 속성반 수강증 — 합반이 열린 달(속성반이 셋)은 이름으로 고르지 않고 사람이 본다", () => {
+      const p = receipt(["01월 과정", "역전토익 [종합반] 프리미어반", "750 목표 실전속성", "강의실 본관 701호", "수강요일 [4주-01/05] 주5일 (월18회) 프리미어반", "수강시간 12:30~17:00"]);
+      expect(p.spartaPair).toBeNull();
+      const { result } = matchSections(p, V);
+      expect(result.kind).toBe("ambiguous");
+      expect((result as { reason: string }).reason).toContain("650+850");
+    });
+
+    it("평달(합반 없음)의 속성반 수강증에는 짝이 없다 — 예전처럼 목표 숫자로 맞춘다", () => {
+      const sep = parseReceipt(
+        ["현재시간 2026-08-28 14:02:11", "09월 과정", "역전토익 [종합반] 프리미어반", "650 목표 중급속성", "강의실 본관 701호", "수강요일 [4주-09/04] 주5일 (월18회) 프리미어반", "수강시간 10:00~13:40", "수강생 김민수", "수강센터 부산 서면센터", "강사 이영수 .이혜영"].join("\n"),
+      );
+      expect(sep.spartaPair).toBeNull();
+      expect(matchSections(sep, SECTIONS).result).toEqual({ kind: "match", sectionIds: [find(SEP, "mwf", 4, "10:00~13:40"), find(SEP, "ttf", 4, "10:00~13:40")], term: "2026-09" });
+    });
+
+    it("받아 둔 수강증을 다시 맞출 때도 짝으로 — 남긴 판독 결과(`spartaPair`)를 그대로 쓴다. 예전 기록(칸 없음)은 사람이 본다", () => {
+      const p = jan750("12:30~17:00");
+      expect(matchSections({ ...toMatchInput(p), courseMonth: 1 }, V).result).toEqual({ kind: "match", sectionIds: pair(JAN, 4, "12:30~17:00"), term: "2027-01" });
+      const { spartaPair: _dropped, ...old } = p;
+      void _dropped;
+      expect(matchSections({ ...toMatchInput(old), courseMonth: 1 }, V).result.kind).toBe("ambiguous");
+    });
+
+    it("금액 · 시각에 붙은 숫자는 짝이 아니고, 두 짝이 함께 읽히면 모른다", () => {
+      const fee = receipt(["01월 과정", "역전토익 [종합반] 프리미어반", "750 목표 실전속성", "수강료 1,650+850,000원", "강의실 본관 701호", "수강요일 [4주-01/05] 주5일 (월18회) 프리미어반", "수강시간 12:30~17:00"]);
+      expect(fee.spartaPair).toBeNull();
+      const both = receipt(["01월 과정", "역전토익 [종합반] 프리미어반", "750 목표 실전속성", "강의실 본관 701호", "수강요일 [4주-01/05] 주5일 프리미어반 (650+850)", "(750+850)", "수강시간 12:30~17:00"]);
+      expect(both.spartaPair).toBeNull();
+      expect(matchSections(both, V).result.kind).toBe("ambiguous");
+    });
   });
 
   it("650+750 합반 수강증은 합반 반에 붙는다 — 같은 10:00~14:40 실전속성 반이 아니라 (2026-12-29 실물 수강증)", () => {

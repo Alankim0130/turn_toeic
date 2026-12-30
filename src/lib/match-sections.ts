@@ -20,11 +20,18 @@ import { termKeyOf, type EnrollSection } from "./enroll-options";
  *
  * 레벨이 흔들리면 대조하지 않는다 — 과정명(`중급속성` = 650)과 숫자가 다르거나, 점수보장반 수강증에 레벨 숫자가 여럿이면
  * 앞의 숫자를 골라 **다른 레벨 반에 자동 배정**할 수 있다 (스파르타는 두 레벨을 함께 들어 숫자가 여럿일 수 있어 뺀다).
+ *
+ * **속성반은 괄호 짝이 먼저다** (2026-12-30 — 쌤들 "750 스파르타는 650 4권 + 850 2권 · 850 스파르타는 750 4권 + 850 2권").
+ * 방학달 수강증은 과정 이름이 평달과 다르다: 1월 `750 목표 · 실전속성 · 프리미어반 (650+850)` 은 **650반 + 850반**을 듣는다.
+ * 이름(실전속성 = 750)으로 맞추면 사이트의 750 실전속성(750+850) 반에 붙어 교재주문에 750 책이 들어갔다. 수강요일 줄의 짝
+ * `(650+850)` · `(750+850)` 이 읽히면(`spartaPair`) **앞 숫자 = 강좌 레벨**(`courses.target_score`)로 반을 찾고 목표 숫자 · 과정 이름은 보지 않는다.
+ * 짝을 못 읽은 속성반 수강증은 평달이면 예전처럼 목표 숫자로 맞추고, **그 달에 합반(650+750)이 열려 속성반이 셋이면** 사람이 본다 —
+ * 그 달은 이름으로는 반을 가릴 수 없다.
  * 화면·엔진·DB 가 없는 순수 함수라 테스트로 굳힌다.
  */
 
 export type MatchInput = Pick<ParsedReceipt, "level" | "levels" | "courseLevel" | "program" | "weekly" | "tracks" | "time" | "courseMonth" | "startMonth"> &
-  Partial<Pick<ParsedReceipt, "weeks" | "comboChain">>;
+  Partial<Pick<ParsedReceipt, "weeks" | "comboChain" | "spartaPair">>;
 
 export type MatchResult =
   | {
@@ -65,6 +72,12 @@ export function twoWeekSpots(sections: readonly EnrollSection[], timetable: read
   return out;
 }
 
+/**
+ * 열린 반에 합반(650+750 속성반)이 있나 (2026-12-30) — 합반이 열리는 달(방학달)은 속성반이 셋이고 과정 이름이 평달과 달라,
+ * 속성반 수강증의 괄호 짝(`650+850` · `750+850`)까지 읽어야 반이 갈린다 (`readEnoughFor` 의 `spartaPair`). 달은 보지 않는다 — 읽기 전에는 수강월을 모른다
+ */
+export const hasComboSection = (sections: readonly EnrollSection[]): boolean => sections.some((s) => s.course?.program === "combo");
+
 /** 스태프 화면용 대조 기록 — 같은 레벨 반마다 어느 키가 맞았는지 */
 export type MatchLog = {
   section_id: number;
@@ -102,7 +115,10 @@ export function matchSections(
   if (!parsed.time) return { result: { kind: "none", reason: "수업 시간을 읽지 못했어요" }, log: [] };
   if (!parsed.weekly || parsed.tracks.length === 0) return { result: { kind: "none", reason: "주3일/주5일을 읽지 못했어요" }, log: [] };
 
-  const sameLevel = all.filter((s) => s.course.target_score === parsed.level);
+  // 속성반의 괄호 짝이 읽혔으면 그 앞 숫자가 반의 레벨이다 (위 설명) — 목표 숫자(1월 `750 목표` = 650+850)로 고르지 않는다
+  const pairLevel = parsed.program === "sparta" ? (parsed.spartaPair ?? null) : null;
+  const classLevel = pairLevel ?? parsed.level;
+  const sameLevel = all.filter((s) => s.course.target_score === classLevel);
   const byKey = sameLevel.filter((s) => s.course.program === parsed.program && s.time_block === parsed.time!.timeBlock);
 
   const terms = pickTerms(parsed, byKey.map((s) => termKeyOf(s.term)));
@@ -122,8 +138,8 @@ export function matchSections(
     },
   }));
 
-  // 레벨이 흔들리면 대조를 멈춘다 — 앞의 숫자를 골라 다른 레벨 반에 넣지 않는다
-  if (parsed.courseLevel != null && parsed.courseLevel !== parsed.level) {
+  // 레벨이 흔들리면 대조를 멈춘다 — 앞의 숫자를 골라 다른 레벨 반에 넣지 않는다 (괄호 짝이 읽힌 속성반은 짝이 레벨을 정해 이 둘을 보지 않는다)
+  if (pairLevel == null && parsed.courseLevel != null && parsed.courseLevel !== parsed.level) {
     return { result: { kind: "ambiguous", reason: `과정명의 레벨(${parsed.courseLevel})과 레벨 숫자(${parsed.level})가 달라요` }, log };
   }
   if (parsed.program === "score" && parsed.levels.length > 1) {
@@ -135,13 +151,14 @@ export function matchSections(
   // 레벨 칸이 하나만 읽혀도 원문에 `650+750` 이 있으면 같다 (2026-12-11 1월 등록 점검 — `650+750 목표` 는 750 만, 과정명 줄의 650+750 은 칸에 밀려 안 읽혔다)
   // 2026-12-29 — 실물 합반 수강증(`프리미어반 (650+750)`)을 받아 `650+750` 표기는 합반(program combo)으로 읽고 **합반 반에 대조한다**.
   // 표기 없이 스파르타 수강증에 650 · 750 이 함께 읽힌 것만 여전히 사람이 본다 (합반을 잘못 읽었을 수 있다)
-  if (parsed.program === "sparta" && parsed.levels.includes(650) && parsed.levels.includes(750)) {
+  if (pairLevel == null && parsed.program === "sparta" && parsed.levels.includes(650) && parsed.levels.includes(750)) {
     return { result: { kind: "ambiguous", reason: `속성반 수강증에 650 · 750 이 함께 있어요 — 650+750 합반이면 합반 반을 골라 주세요` }, log };
   }
 
   if (byKey.length === 0) {
     const programName = parsed.program === "sparta" ? "프리미어반" : parsed.program === "combo" ? "합반 속성반" : parsed.program === "twoweek" ? "2주완성" : "";
-    return { result: { kind: "none", reason: `${parsed.level} ${programName} ${parsed.time.timeBlock} 에 열린 반이 없어요`.replace(/\s+/g, " ") }, log };
+    const levelName = pairLevel != null ? `${pairLevel}+850` : `${parsed.level}`;
+    return { result: { kind: "none", reason: `${levelName} ${programName} ${parsed.time.timeBlock} 에 열린 반이 없어요`.replace(/\s+/g, " ") }, log };
   }
   if (terms.length === 0) {
     // 수강월은 읽었는데 그 달에 이 시간대 반이 없다 — 다른 달 반에 붙이지 않는다
@@ -149,6 +166,18 @@ export function matchSections(
   }
   if (terms.length !== 1) {
     return { result: { kind: "ambiguous", reason: `수강월을 읽지 못해 어느 달인지 가릴 수 없어요 (${terms.join(", ")})` }, log };
+  }
+
+  // 짝을 못 읽은 속성반 수강증 — 그 달에 합반(650+750)이 열려 속성반이 셋이면 이름으로 반을 가릴 수 없다 (2026-12-30).
+  // 그 달은 `750 목표 실전속성` 이 650+850 이고 `850 목표` 가 750+850 이라, 목표 숫자로 고르면 다른 레벨 반에 붙는다 — 사람이 본다
+  if (parsed.program === "sparta" && pairLevel == null && all.some((s) => termKeyOf(s.term) === terms[0] && s.course.program === "combo")) {
+    return {
+      result: {
+        kind: "ambiguous",
+        reason: "이 달은 속성반이 셋이라 과정 이름으로 반을 가릴 수 없어요 — 수강증의 괄호 짝(650+850 · 750+850)을 못 읽었어요. 짝에 맞는 반을 골라 주세요",
+      },
+      log,
+    };
   }
 
   const inTerm = byKey.filter((s) => termKeyOf(s.term) === terms[0]);

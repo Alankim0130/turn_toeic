@@ -22,6 +22,7 @@ export type StoredParsed = Partial<
     | "level"
     | "courseLevel"
     | "comboChain"
+    | "spartaPair"
     | "program"
     | "weeks"
     | "time"
@@ -43,7 +44,9 @@ export function heldReady(month: number, parsed: StoredParsed, sections: readonl
   // 합반 속성반(650+750) 수강증 — 650 '스파르타' 반을 기다리면 합반만 여는 달에는 영영 기다린다 (2026-12-11 점검).
   // 2026-12-29 부터 합반 반에 대조하므로 그 달 **합반 반**이 열리면 다시 맞춘다 (예전 기록은 program 이 sparta 로 남아 있다)
   if (parsed.comboChain) return inMonth.some((s) => s.course?.program === "combo");
-  return inMonth.some((s) => s.course?.target_score === parsed.level && s.course?.program === (parsed.program ?? "score"));
+  // 괄호 짝이 읽힌 속성반 수강증은 짝의 앞 숫자가 반의 레벨이다 (2026-12-30 — `matchSections`). 1월 `750 목표 (650+850)` 은 650 속성반을 기다린다
+  const level = parsed.program === "sparta" && parsed.spartaPair != null ? parsed.spartaPair : parsed.level;
+  return inMonth.some((s) => s.course?.target_score === level && s.course?.program === (parsed.program ?? "score"));
 }
 
 /** 남겨 둔 판독 결과 → 반 대조 입력. 빠진 칸은 "못 읽음" 으로 채운다 (대조가 알아서 멈춘다) */
@@ -53,6 +56,8 @@ export function toMatchInput(parsed: StoredParsed): MatchInput {
     levels: parsed.levels ?? [],
     courseLevel: parsed.courseLevel ?? null,
     comboChain: parsed.comboChain ?? false,
+    // 2026-12-30 전 기록에는 없다 — 비면 "못 읽음" 이라 합반이 열리는 달의 속성반 수강증은 사람이 본다
+    spartaPair: parsed.spartaPair ?? null,
     // 2026-12-29 전에 읽은 합반 수강증은 program 이 sparta 로 남았다 — 표기가 있으면 합반으로 대조한다
     program: parsed.comboChain ? "combo" : (parsed.program ?? "score"),
     weekly: parsed.weekly ?? null,
