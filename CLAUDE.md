@@ -150,6 +150,7 @@
   그릇 반 판정은 `isContainerProgram` 한곳(`program === "sparta"` 로 가르지 말 것), 속성반은 `isSpartaProgram`(스파르타 + 합반 `combo`). 2주완성 종강일 = `private.term_half_date` = 앱 `termHalfDate` (바꾸면 둘 다). (`d1-section-access.md` · `d1-twoweek.md`)
 - **담당 강사는 반의 과목으로 DB 가 저절로 정한다** — 반을 만들 때 만든 사람을 담당으로 넣지 말 것. 묶음 · 속성 · 2주완성 반은 담당 null.
 - **불라방**: 링크는 시간 단위 반에, 다시보기로 올라가는 것은 유튜브 주소뿐, 강사가 넣은 링크(Zoom)는 덮어쓰지 않는다. 시작 알림 문구는 SQL(`private.notify_live_session`) 한곳.
+  저녁 반의 낮 짝(`recorded_source_section`)은 점수보장반에만 있다 — **저녁 시간을 품는 속성반 학생은 품는 저녁 반의 낮 짝 녹화본을 본다**(`has_recorded_replay_access`).
   **방학달 통짜 반은 두 교시(part 1 · 2) — 링크 · 송출 · 다시보기 · 알림이 (회차, 교시)마다 하나.** 교시 판정은 DB `private.section_parts` = 앱 `sectionParts`(`class-parts.ts`) — 바꾸면 둘 다. (`d1-live.md`)
 - **수강생전용**: 불라방교재주문만 예비등록생부터, 나머지는 개강일~종강일 배정이 있을 때 — **강사 · 관리자 · 조교도 학생 모드에서는 같은 판정**. (`d4-1-student-only.md`)
 - **등업신청**: 근거가 있을 때만 거절한다(못 읽었으면 검토 대기). 자동 승인 조건은 `src/lib/auto-approve.ts` 한곳 — 반 대조는 키로 거른다. 긴급 스위치는 **읽지 못하면 꺼진 것**.
