@@ -112,6 +112,74 @@ describe("수강증 자리 — 단과 두 개는 다른 강좌, 같은 시간은
   });
 });
 
+/**
+ * 2027-01-01 Alan — "강시연학생처럼 실패해서 수동대기로 올라갔는데 추후 자동등업이 성공되어있으면 수동대기 목록은 없애줄 수 있어? 강사들에게 혼선이 올 것 같아".
+ * 운영 #683 · #685: 1월 수강증의 배지가 12월로 잘못 읽혀 검토 대기에 남았고(개강일은 01/04 로 맞게 읽혔다), 5분 뒤 다시 올린 수강증이 1월 반에 자동 등업됐다.
+ * 그때 "다른 달 수강증이 확실하다" 며 옛 것을 지우지 않아 등업된 학생이 수동 대기 목록에 남았다.
+ */
+describe("배지와 개강일의 달이 어긋난 확인 중 수강증은 달을 모르는 것으로 본다 — 다시 올리면 바꿔 넣는다", () => {
+  const jan = { month: 1 };
+  const J: Record<number, SeatSection & { id: number }> = {
+    632: { id: 632, track: "mwf", time_block: "12:30~14:40", term: jan },
+    620: { id: 620, track: "ttf", time_block: "12:30~14:40", term: jan },
+    635: { id: 635, track: "mwf", time_block: "10:00~12:10", term: jan },
+  };
+  const janSections = new Map(Object.values(J).map((s) => [s.id, s]));
+  // 검토 대기에 남은 첫 수강증 — 맞는 반을 못 찾았고(12월 반이 없다), 그림에서 읽은 달이 둘로 갈린다
+  const stuck = {
+    requested_section_ids: [],
+    candidates: { result: { kind: "none", reason: "12월 12:30~14:40 반이 아직 없어요" }, blockers: ["no_match"] },
+    parsed: { time: { timeBlock: "12:30~14:40" }, tracks: ["mwf", "ttf"], courseMonth: 12, startMonth: 1, capturedAt: "2026-12-31T18:25:06" },
+  };
+  // 5분 뒤 다시 올린 수강증 — 1월 반 둘을 찾았다
+  const retry = seatOfSections([J[632], J[620]], { capturedAt: "2026-12-31T18:31:11" }, { time: { timeBlock: "12:30~14:40" }, tracks: ["mwf", "ttf"], courseMonth: 1, startMonth: 1 });
+
+  it("운영에서 본 모양 — 다시 올린 수강증이 옛 것을 바꿔 넣는다 (수동 대기 목록에서 사라진다)", () => {
+    const old = seatOfRow(stuck, janSections);
+    expect(old.month).toBeNull();
+    expect(old.slots?.every((s) => s.month == null)).toBe(true);
+    expect(replacedByUpload(old, retry)).toBe(true);
+  });
+
+  it("시간이 다른 수강증(단과 둘째 · 다른 반)은 그대로 둔다", () => {
+    const old = seatOfRow(stuck, janSections);
+    expect(replacedByUpload(old, seatOfSections([J[635]]))).toBe(false);
+  });
+
+  it("두 달이 같거나 하나만 읽힌 수강증은 예전 그대로 — 다른 달 수강증이 확실하면 남긴다", () => {
+    const dec = seatOfRow({ ...stuck, parsed: { ...stuck.parsed, courseMonth: 12, startMonth: 12 } }, janSections);
+    expect(dec.month).toBe(12);
+    expect(replacedByUpload(dec, retry)).toBe(false);
+    const badgeOnly = seatOfRow({ ...stuck, parsed: { time: stuck.parsed.time, tracks: stuck.parsed.tracks, courseMonth: 12 } }, janSections);
+    expect(badgeOnly.month).toBe(12);
+    expect(replacedByUpload(badgeOnly, retry)).toBe(false);
+    const startOnly = seatOfRow({ ...stuck, parsed: { time: stuck.parsed.time, tracks: stuck.parsed.tracks, startMonth: 1 } }, janSections);
+    expect(startOnly.month).toBe(1);
+    expect(replacedByUpload(startOnly, retry)).toBe(true);
+  });
+
+  it("개강일이 배지 바로 앞 달이면 배지의 달이다 — 10월 과정이 9/30 에 개강한다 (1월 과정이 12월 말에 개강해도)", () => {
+    expect(seatOfRow({ parsed: { time: { timeBlock: "10:00~11:00" }, tracks: ["mwf"], courseMonth: 10, startMonth: 9 } }, sections).month).toBe(10);
+    expect(seatOfRow({ parsed: { time: { timeBlock: "10:00~11:00" }, tracks: ["mwf"], courseMonth: 1, startMonth: 12 } }, sections).month).toBe(1);
+  });
+
+  it("받아 둔 다음 달 수강증 · 반을 찾은 수강증의 달은 그대로 안다 (그림의 달이 어긋나도)", () => {
+    const held = seatOfRow({ ...stuck, candidates: { result: { kind: "none" }, hold: 2 } }, janSections);
+    expect(held.month).toBe(2);
+    expect(replacedByUpload(held, retry)).toBe(false);
+    const matched = seatOfRow({ ...stuck, candidates: { result: { kind: "match", sectionIds: [635] } } }, janSections);
+    expect(matched.month).toBe(1);
+  });
+
+  it("새로 올린 수강증에는 쓰지 않는다 — 달이 어긋난 새 수강증이 다른 달의 확인 중 수강증을 지우지 않는다", () => {
+    // 확인 중: 12월 수강증 (달을 안다). 새로 올린 것: 반을 못 찾았고 배지 1 · 개강일 12 가 아닌 어긋난 값(배지 1 · 개강일 3)
+    const decPending = seatOfRow({ parsed: { time: { timeBlock: "12:30~14:40" }, tracks: ["mwf", "ttf"], courseMonth: 12, startMonth: 12 } }, janSections);
+    const odd = seatOfSections([], undefined, { time: { timeBlock: "12:30~14:40" }, tracks: ["mwf", "ttf"], courseMonth: 1, startMonth: 3 });
+    expect(odd.month).toBe(1);
+    expect(replacedByUpload(decPending, odd)).toBe(false);
+  });
+});
+
 describe("수강증에서 읽은 자리 (parsed)", () => {
   it("수강시간 · 트랙 · 수강월(배지 → 개강일 달)", () => {
     expect(slotsOfParsed({ time: { timeBlock: "11:10~12:10" }, tracks: ["ttf"], courseMonth: 10 })).toEqual([{ month: 10, track: "ttf", start: 670, end: 730 }]);

@@ -69,12 +69,11 @@ export function slotsOfSections(sections: readonly SeatSection[]): ReceiptSlot[]
  * 수강증에서 읽은 자리 (`enrollment_verifications.parsed` — 수강시간 · 트랙 · 수강월).
  * 수강시간을 못 읽었으면 null. 트랙 · 달을 못 읽었으면 그 칸은 null 이라 어느 트랙 · 달과도 겹친다고 본다 (같은 등록일 수 있다).
  */
-export function slotsOfParsed(parsed: unknown): ReceiptSlot[] | null {
+export function slotsOfParsed(parsed: unknown, month: number | null = parsedMonth(parsed)): ReceiptSlot[] | null {
   if (!parsed || typeof parsed !== "object") return null;
   const p = parsed as { time?: { timeBlock?: unknown } | null; tracks?: unknown; courseMonth?: unknown; startMonth?: unknown };
   const span = parseTimeBlock(typeof p.time?.timeBlock === "string" ? p.time.timeBlock : null);
   if (!span) return null;
-  const month = parsedMonth(parsed);
   const tracks = Array.isArray(p.tracks) ? [...new Set(p.tracks.filter(isTrack))] : [];
   return (tracks.length > 0 ? tracks : [null]).map((track) => ({ month, track, ...span }));
 }
@@ -84,6 +83,25 @@ function parsedMonth(parsed: unknown): number | null {
   if (!parsed || typeof parsed !== "object") return null;
   const p = parsed as { courseMonth?: unknown; startMonth?: unknown };
   return isMonth(p.courseMonth) ? p.courseMonth : isMonth(p.startMonth) ? p.startMonth : null;
+}
+
+/**
+ * **확인 중인 옛 수강증**의 수강월 — 배지와 개강일의 달이 **서로 다르게 읽혔으면 모르는 달**이다 (2027-01-01 Alan — "강시연학생처럼 실패해서 수동대기로
+ * 올라갔는데 추후 자동등업이 성공되어있으면 수동대기 목록은 없애줄 수 있어? 강사들에게 혼선이 올 것 같아").
+ *
+ * 운영 #683: 1월 수강증의 배지가 `12월 과정` 으로 잘못 읽혀(개강일 `[4주-01/04]` 는 맞게 읽혔다) 검토 대기에 남았고, 5분 뒤 다시 올린 수강증이 자동 등업됐는데
+ * **"다른 달 수강증이 확실하다" 며 옛 것을 지우지 않았다** (`replacedByUpload`) — 등업된 학생이 수동 대기 목록에 그대로 서 있었다.
+ * 두 달이 어긋나면 어느 쪽이 맞는지 모른다 → 달을 모르는 수강증으로 보고 시간 · 트랙으로 견준다 (같은 시간 수강증을 다시 올리면 바꿔 넣는다).
+ * 단 **개강일이 배지 바로 앞 달**이면 배지가 맞다 — 10월 과정이 9/30 에 개강할 수 있다 (도메인 규칙 2).
+ * 새로 올린 수강증에는 쓰지 않는다 — 달을 모르는 새 수강증이 다른 달의 확인 중 수강증을 지우면 안 된다.
+ */
+function settledMonth(parsed: unknown): number | null {
+  if (!parsed || typeof parsed !== "object") return null;
+  const p = parsed as { courseMonth?: unknown; startMonth?: unknown };
+  const badge = isMonth(p.courseMonth) ? p.courseMonth : null;
+  const start = isMonth(p.startMonth) ? p.startMonth : null;
+  if (badge != null && start != null && badge !== start) return start === (badge === 1 ? 12 : badge - 1) ? badge : null;
+  return badge ?? start;
 }
 
 /** 반들이 모두 한 달이면 그 달 */
@@ -129,10 +147,12 @@ export function seatOfRow(row: SeatRow, sections: ReadonlyMap<number, SeatSectio
   const sectionIds = seatSectionIds(row);
   const found = sectionIds.map((id) => sections.get(id)).filter((s): s is SeatSection => !!s);
   const fromSections = found.length > 0 && found.length === sectionIds.length ? slotsOfSections(found) : null;
+  // 그림에서 읽은 달은 배지와 개강일이 어긋나면 모르는 달이다 (`settledMonth`)
+  const readMonth = settledMonth(row.parsed);
   return {
     sectionIds,
-    slots: unionSlots(fromSections, slotsOfParsed(row.parsed)),
-    month: heldMonth(row.candidates) ?? (found.length > 0 ? sectionsMonth(found) : null) ?? parsedMonth(row.parsed),
+    slots: unionSlots(fromSections, slotsOfParsed(row.parsed, readMonth)),
+    month: heldMonth(row.candidates) ?? (found.length > 0 ? sectionsMonth(found) : null) ?? readMonth,
     capture: { path: row.file_path ?? null, hash: row.file_hash ?? null, capturedAt: capturedAtOf(row.parsed) },
   };
 }
