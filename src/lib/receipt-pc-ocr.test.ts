@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
-import { parseCourseMonth, parseReceipt, readEnoughFor, receiptHasName, receiptStudentName } from "./receipt";
+import { parseCourseMonth, parseReceipt, readEnoughFor, receiptCourseMonth, receiptHasName, receiptStudentName } from "./receipt";
 import { matchSections } from "./match-sections";
 import { autoApproveBlockers } from "./auto-approve";
 import type { EnrollSection } from "./enroll-options";
@@ -111,6 +111,13 @@ describe("PC 화면 글꼴의 오인식 — 좁게만 봐준다", () => {
     expect(parseCourseMonth("09월 과정")).toBe(9);
     expect(parseCourseMonth("3개 과정")).toBeNull();
     expect(parseCourseMonth("10될 과정")).toBeNull();
+    // 숫자는 같은 줄에, 다른 숫자에 붙지 않은 한두 자리 (2026-12-31 운영 #683) — 위 줄 잡음 숫자의 꼬리를 달로 읽지 않는다
+    expect(parseCourseMonth("현재시간 2026-12-26 12:51:19\n01월 과정\n역전토익 [종합반]")).toBe(1);
+    expect(parseCourseMonth("이| 01월 과정     래")).toBe(1);
+    expect(parseCourseMonth("12:51:19 01월과정")).toBe(1);
+    expect(parseCourseMonth("21320-0007010(82101012\n\n월 과정\n")).toBeNull();
+    expect(parseCourseMonth("수강시간 12:30~14:40\n월 과정")).toBeNull();
+    expect(parseCourseMonth("82101012월 과정")).toBeNull();
   });
 
   it("`수강신관` 은 수강시간 칸 라벨이다 — 메뉴의 `수강신청` 은 아니다", () => {
@@ -121,5 +128,43 @@ describe("PC 화면 글꼴의 오인식 — 좁게만 봐준다", () => {
     expect(parseReceipt(card("수강신청")).card).toBe(false);
     // 라벨을 못 읽었고 시간이 둘이면 어느 것인지 모른다
     expect(parseReceipt(card("수강신청")).time).toBeNull();
+  });
+});
+
+/**
+ * 2026-12-31 운영 #683 (Alan — "왜 자동등업이 안돼...? 이제 막히면 안될텐데") — 1월 현장 수강증을 잘라 올린 캡처.
+ * 배지의 숫자가 안 읽혀 `월 과정` 만 남았고, 그 위 잡음 숫자의 끝 `12` 가 줄바꿈을 건너 붙어 12월 과정으로 읽혔다 → "12월 12:30~14:40 반이 아직 없어요".
+ * 학생이 5분 뒤 다시 올린 캡처는 자동 등업됐다. 이름 · 잡음 숫자는 지어낸 것이고 모양만 같다.
+ */
+describe("배지 숫자를 못 읽은 수강증 — 위 줄 숫자를 달로 읽지 않고 개강일 달로 본다", () => {
+  const text = [
+    "현재시간 2026-12-3118:25:06",
+    "[이텔드라이",
+    "역전토익 [종합반]",
+    "650 목표",
+    "수강생 _ 김민수",
+    "수강센터 부산 서면센터",
+    "강사     이혜영 .이영수",
+    "레벨      650+",
+    "강의실 _ 701호",
+    "수강요일 [4주-01/04] 주5일 (월18회)",
+    "수강시관 12:30~14:40",
+    "21320-0007010(82101012",
+    "",
+    "월 과정",
+    "",
+  ].join("\n");
+
+  it("수강월은 개강일의 달(1월)이다 — 12월로 읽지 않는다", () => {
+    const p = parseReceipt(text);
+    expect(p.courseMonth).toBeNull();
+    expect(p.startMonth).toBe(1);
+    expect(receiptCourseMonth(p)).toBe(1);
+    // 나머지 판정 키는 그대로 읽힌다
+    expect(p.level).toBe(650);
+    expect(p.weekly).toBe(5);
+    expect(p.time?.timeBlock).toBe("12:30~14:40");
+    expect(p.mode).toBe("onsite");
+    expect(receiptHasName(p.text, "김민수")).toBe(true);
   });
 });
