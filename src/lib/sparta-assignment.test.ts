@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseReceipt } from "./receipt";
-import { isSpartaReceipt, receiptClassError, spartaOverlapError, type PickedSection, type ReceiptClass } from "./sparta-assignment";
+import { includedOverlapError, isSpartaReceipt, receiptClassError, spartaOverlapError, type PickedSection, type ReceiptClass } from "./sparta-assignment";
 
 /**
  * 2026-12-30 Alan — 틀리게 들어갈 수 있는 경우 셋(다른 속성반 + 시간 반 · 한 트랙만 · 이름으로 고른 반)을 보고 "잘못들어가면 안되잖아".
@@ -123,6 +123,71 @@ describe("속성반 수강증은 그 수강증의 속성반 한 반에만 (recei
     expect(receiptClassError(PLAIN, both(C.s650, "10:00~12:10"))).toBeNull();
     expect(receiptClassError(null, both(C.sp750, "12:30~17:00"))).toBeNull();
     expect(receiptClassError(R750, [])).toBeNull();
+  });
+});
+
+/**
+ * 2026-12-31 — 1월 운영 자료로 현장 학생의 출석을 돌려 보다 찾았다: 750 12:30~14:40 묶음 반 수강증을 승인하며 묶음 반과 그 안의 두 시간 반을 함께 골라
+ * 한 학생의 하루 수업이 셋(15일 → 45회)이었다. 출석 도장은 직접 배정된 반마다 하나라 하루에 세 번 찍어야 한다. 품는 관계는 DB 가 준다.
+ */
+describe("품는 반과 그 안의 반은 함께 배정하지 않는다 (includedOverlapError)", () => {
+  const pack = sec(C.s750, "mwf", "12:30~14:40");
+  const h1 = sec(C.s750, "mwf", "12:30~13:30");
+  const h2 = sec(C.s750, "mwf", "13:40~14:40");
+  const packT = sec(C.s750, "ttf", "12:30~14:40");
+  const h1T = sec(C.s750, "ttf", "12:30~13:30");
+  const sparta = sec(C.sp650, "mwf", "12:30~17:00");
+  const s850 = sec(C.s850, "mwf", "15:40~17:00");
+  // DB `term_section_includes` 가 주는 모양 — 반 → 그 반이 품는 반
+  const includes = new Map<number, number[]>([
+    [pack.id, [h1.id, h2.id]],
+    [packT.id, [h1T.id]],
+    [sparta.id, [s850.id]],
+  ]);
+
+  it("운영에서 본 모양 — 묶음 반 + 그 안의 시간 반 (두 트랙) 은 막는다", () => {
+    const err = includedOverlapError([h2, h1, pack, h1T, packT], includes);
+    expect(err).toContain("750+ 유형마스터 월수금 12:30~14:40 반이");
+    expect(err).toContain("품는 반 하나에만 배정해요");
+    expect(err).toContain("출석을 반마다 따로 찍어야 해요");
+    expect(includedOverlapError([pack, h1], includes)).not.toBeNull();
+    // 속성반 + 품는 850 반도 (속성반 규칙이 먼저 잡지만 여기서도 같은 답)
+    expect(includedOverlapError([sparta, s850], includes)).not.toBeNull();
+  });
+
+  it("묶음 반만(주5일 두 트랙) · 시간 반만(60분 둘) · 품지 않는 다른 반과는 통과", () => {
+    expect(includedOverlapError([pack, packT], includes)).toBeNull();
+    expect(includedOverlapError([h1, h2, h1T], includes)).toBeNull();
+    // 월수금 묶음 + 화목금 시간 반 — 다른 트랙이라 품지 않는다
+    expect(includedOverlapError([pack, h1T], includes)).toBeNull();
+    expect(includedOverlapError([pack, s850], includes)).toBeNull();
+    expect(includedOverlapError([pack, h1], new Map())).toBeNull();
+    expect(includedOverlapError([], includes)).toBeNull();
+  });
+
+  it("세 곳이 다 본다 — 승인 · 배정 수정 · 학생 관리의 반 배정. 품는 관계를 못 읽으면 배정하지 않는다", () => {
+    const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
+    const src = read("src/app/admin/verifications/actions.ts");
+    const approve = src.slice(src.indexOf("export async function approveVerification"), src.indexOf("export async function rejectVerification"));
+    expect(approve).toContain("const includes = await readTermIncludes(admin, pickedSections.map((s) => s.term_id));");
+    expect(approve).toContain('if (!includes) return { error: "고른 반을 확인하지 못했어요. 새로고침한 뒤 다시 시도해 주세요." };');
+    expect(approve).toContain("const nested = includedOverlapError(pickedSections, includes);");
+    expect(approve.indexOf("includedOverlapError(")).toBeLessThan(approve.indexOf("approveVerificationWith("));
+    const update = src.slice(src.indexOf("export async function updateEnrollment"), src.indexOf("export async function setAutoVerify"));
+    expect(update).toContain("includedOverlapError([moved as PickedSection, ...sameTerm], includes)");
+    expect(update.indexOf("includedOverlapError(")).toBeLessThan(update.indexOf('.update({ section_id: sectionId, mode, status: "active" })'));
+    const assign = read("src/app/admin/students/actions.ts");
+    const body = assign.slice(assign.indexOf("export async function assignSections"), assign.indexOf("export async function removeEnrollment"));
+    expect(body).toContain("const includes = await readTermIncludes(admin, termIds);");
+    expect(body).toContain("includedOverlapError([...(sections as PickedSection[]), ...already], includes)");
+    expect(body.indexOf("includedOverlapError(")).toBeLessThan(body.indexOf('.from("enrollment_orders")'));
+    // 읽기 오류를 "품는 반 없음" 으로 판정하지 않는다
+    const lib = read("src/lib/term-includes.ts");
+    expect(lib).toContain("if (error || !data) return null;");
+    // 출석 도장은 직접 배정된 반마다 — 이 검사가 필요한 까닭 (바뀌면 이 검사도 다시 본다)
+    const sql = read("supabase/migrations/20261211110000_attendance_grace_cross.sql");
+    expect(sql).toContain("and not exists (");
+    expect(sql).toContain("where st.student_id = v_uid and st.section_id = x.section_id and st.class_date = v_today)");
   });
 });
 

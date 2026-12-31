@@ -62,6 +62,27 @@ export function spartaOverlapError(sections: readonly PickedSection[]): string |
   return null;
 }
 
+/**
+ * **품는 반과 그 반이 품는 반**(묶음 반 + 그 안의 시간 반 · 속성반 + 품는 시간 반 · 2주완성 + 850 반)이 함께 있으면 까닭 문장, 없으면 null (2026-12-31).
+ *
+ * 1월 운영 자료로 현장 학생의 출석을 돌려 보다 찾았다 — `750 12:30~14:40` 묶음 반 수강증을 승인하면서 묶음 반과 그 안의 12:30 · 13:40 시간 반을 함께 골라
+ * 한 학생이 하루에 반이 셋이었다. 품는 시간은 저절로 열려(권한 · 교재 · 명단은 같다) 겉으로는 안 보이는데, **출석은 직접 배정된 반마다 도장이 하나**라
+ * (`private.attendance_sessions`) 하루에 세 번 찍어야 하고 안 찍은 두 반이 결석으로 쌓인다 (출석 요약의 수업 수도 세 배).
+ * 품는 관계는 DB 가 준 것(`term_section_includes`)을 받는다 — 여기서 시간으로 다시 계산하지 않는다 (도메인 규칙 1 "반 권한").
+ * `sections` = 한 학생이 그 달에 갖게 될 반 전부. 넘기는 길은 없다 — 함께 둘 까닭이 없는 배정이다.
+ */
+export function includedOverlapError(sections: readonly PickedSection[], includes: ReadonlyMap<number, readonly number[]>): string | null {
+  for (const p of sections) {
+    const inner = includes.get(p.id) ?? [];
+    if (inner.length === 0) continue;
+    const other = sections.find((q) => q.id !== p.id && inner.includes(q.id));
+    if (other) {
+      return `${label(p)} 반이 ${label(other)} 반을 품고 있어요. 품는 반 하나에만 배정해요 — 그 안의 시간은 저절로 열리고, 함께 배정하면 출석을 반마다 따로 찍어야 해요.`;
+    }
+  }
+  return null;
+}
+
 /** 수강증이 속성반 수강증인가 */
 export const isSpartaReceipt = (r: ReceiptClass | null | undefined): boolean => !!r && (isSpartaProgram(r.program) || !!r.comboChain || r.spartaPair != null);
 

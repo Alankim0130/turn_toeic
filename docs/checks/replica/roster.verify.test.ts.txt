@@ -1,0 +1,125 @@
+// 임시 검증 — 커밋하지 않는다. 로컬 복제본(운영 1월 편성 + 가상의 신규 학생)에 학생명단 · 숙제 칸 코드를 돌린다.
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { sectionChip } from "@/app/admin/_lib/queries";
+import { buildClassRoster, columnDetail, marksText, type RosterSection } from "@/lib/class-roster";
+import { levelsOfDay } from "@/lib/homework";
+import { expectedSlotsOfDay } from "@/lib/homework-day";
+import { collapseIncludedSections } from "@/lib/included-sections";
+import { hiddenFromRoster, isAssistantAccount } from "@/lib/roster-accounts";
+import { SINGLE_SUBJECT_LABEL, singleSubjectOf } from "@/lib/section-type";
+import { isSpartaProgram } from "@/lib/timetable";
+import { MODE_LABEL } from "@/lib/utils";
+import { groupWeek5, week5SectionIds } from "@/lib/week5";
+
+type Sec = {
+  id: number; term_id: number; course_id: number; track: string; start_time: string | null; time_block: string | null; subject: string | null; book_set: string | null;
+  recorded: boolean; enrollment_opens_at: string; closes_at: string; term: { year: number; month: number };
+  course: { name: string; target_score: number; program: string; course_type: string; includes_levels: number[] };
+};
+const W = JSON.parse(readFileSync(`${process.env.VERIFY_DIR}/world.json`, "utf8")) as {
+  today: string; sections: Sec[]; includes: [number, number][]; people: Record<string, { name: string; role: string }>;
+  enrollments: { id: number; student_id: string; section_id: number; mode: string }[]; sessions: Record<string, { seq: number; date: string }[]>;
+  fake: Record<string, { id: string; name: string; direct: number[] }>; my: Record<string, number[]>;
+};
+const byId = new Map(W.sections.map((s) => [s.id, s]));
+const includes = new Map<number, number[]>();
+for (const [a, b] of W.includes) includes.set(a, [...(includes.get(a) ?? []), b]);
+const isLeaf = (s: Sec) => s.course.program === "score" && !!s.book_set;
+const typeOf = new Map(Object.entries(W.fake).map(([k, v]) => [v.id, k]));
+const show = (id: string) => (typeOf.has(id) ? `${W.people[id].name}〈${typeOf.get(id)!.replace("|onsite", "").replace("|live", " 불")}〉` : W.people[id]?.name ?? id);
+
+describe("학생명단 (실제 코드 · 운영 1월 편성 + 반 유형마다 가상 학생)", () => {
+  const sections: RosterSection[] = W.sections.map((s) => ({
+    id: s.id, track: s.track, timeBlock: s.time_block, subject: s.subject, bookSet: s.book_set, recorded: s.recorded, closesAt: s.closes_at,
+    courseId: s.course_id, level: s.course.target_score, program: s.course.program, courseName: s.course.name,
+  }));
+  const people = new Map(Object.entries(W.people).map(([id, p]) => [id, { name: p.name, staff: hiddenFromRoster(p.role), assistant: isAssistantAccount(p.role) }]));
+  const enrollments = W.enrollments.map((e) => ({ studentId: e.student_id, sectionId: e.section_id, mode: e.mode }));
+
+  it("반별 명단 — 누가 어느 칸에 서나", () => {
+    const roster = buildClassRoster({ sections, includes, enrollments, people, today: W.today, by: "time" });
+    const lines: string[] = [`학생 ${roster.total}명 · 칸을 못 찾은 학생 ${roster.unplaced}명 · 빈 칸 ${roster.empty.length}`];
+    for (const l of roster.levels) {
+      for (const c of l.columns) {
+        const real = c.students.filter((s) => !typeOf.has(s.id));
+        lines.push(`[${c.title} ${c.time}] ${columnDetail(c)} — 실제 학생 ${real.length}명: ${real.map((s) => `${s.name}${marksText(s.marks)}`).join(", ") || "-"}`);
+      }
+    }
+    // 가상 학생 — 서는 칸 = DB 가 여는 시간 반의 칸 · 표시(불 · 프 · 2주 · 단과 · 월/화)
+    let wrong = 0;
+    const cols = roster.levels.flatMap((l) => l.columns);
+    for (const [key, f] of Object.entries(W.fake)) {
+      const [name, mode] = key.split("|");
+      const leaves = new Set(W.my[f.id].filter((id) => isLeaf(byId.get(id)!)));
+      const want = cols.filter((c) => c.sectionIds.some((id) => leaves.has(id))).map((c) => `${c.title} ${c.time}`);
+      const mine = cols.filter((c) => c.students.some((s) => s.id === f.id));
+      const got = mine.map((c) => `${c.title} ${c.time}`);
+      const marks = [...new Set(mine.flatMap((c) => c.students.find((s) => s.id === f.id)!.marks.join("/")))];
+      const direct = f.direct.map((id) => byId.get(id)!);
+      const wantLive = mode === "live";
+      const wantP = direct.some((s) => isSpartaProgram(s.course.program));
+      const want2 = direct.some((s) => s.course.program === "twoweek");
+      const okMarks = mine.every((c) => {
+        const m = c.students.find((s) => s.id === f.id)!.marks;
+        return m.includes("불") === wantLive && m.includes("프") === wantP && m.includes("2주") === want2;
+      });
+      const ok = JSON.stringify(want) === JSON.stringify(got) && okMarks && got.length > 0;
+      if (!ok) wrong++;
+      if (mode === "onsite" || !ok) lines.push(`${ok ? "OK  " : "FAIL"} ${name}${mode === "live" ? " (불라방)" : ""} → ${got.join(" · ")} | 표시 ${marks.map((m) => (m ? `(${m})` : "없음")).join(" ")}${ok ? "" : " | 기대 " + want.join(" · ")}`);
+    }
+    console.log(lines.join("\n") + `\n틀린 것 ${wrong}`);
+    expect(wrong).toBe(0);
+    expect(roster.unplaced).toBe(0);
+  });
+
+  it("카드 — 학생마다 반 이름 줄", () => {
+    const spartaSections = W.sections.filter((x) => isSpartaProgram(x.course.program));
+    const out: string[] = [];
+    const byUser = new Map<string, { id: number; mode: string; section: Sec | null }[]>();
+    for (const e of W.enrollments) byUser.set(e.student_id, [...(byUser.get(e.student_id) ?? []), { id: e.id, mode: e.mode, section: byId.get(e.section_id) ?? null }]);
+    const ids = [...byUser.keys()].sort((a, b) => Number(typeOf.has(a)) - Number(typeOf.has(b)) || show(a).localeCompare(show(b), "ko"));
+    for (const id of ids) {
+      if (typeOf.get(id)?.endsWith("|live")) continue;
+      const allEnroll = byUser.get(id)!;
+      const myEnroll = collapseIncludedSections(allEnroll, includes, spartaSections, (c, covered) => ({ ...covered[0], id: -c.id, section: c }));
+      const mySections = myEnroll.map((e) => e.section).filter((x): x is Sec => !!x);
+      const week5 = week5SectionIds(mySections);
+      const myLines = groupWeek5(myEnroll, (e) => e.section, week5);
+      const chips = myLines.map((line) => {
+        const modes = [...new Set(line.map((x) => x.mode))];
+        const single = singleSubjectOf(line.flatMap((x) => (x.section ? [x.section] : [])));
+        return `${sectionChip(line[0].section, week5)} ${modes.map((m) => MODE_LABEL[m] ?? m).join("·")}${single ? " " + SINGLE_SUBJECT_LABEL[single] : ""}`;
+      });
+      out.push(`${show(id)} (${W.people[id].role}): ${chips.join("  ‖  ")}`);
+    }
+    console.log(out.join("\n"));
+    expect(out.length).toBeGreaterThan(0);
+  });
+
+  it("숙제 — 수업일마다 낼 칸 (레벨 · 과목)", () => {
+    const out: string[] = [];
+    let wrong = 0;
+    for (const [key, f] of Object.entries(W.fake)) {
+      const [name, mode] = key.split("|");
+      if (mode !== "onsite") continue;
+      const mine = W.my[f.id].map((id) => byId.get(id)!);
+      const dates = new Map<string, Sec[]>();
+      for (const s of mine) for (const d of W.sessions[String(s.id)] ?? []) dates.set(d.date, [...(dates.get(d.date) ?? []), s]);
+      const perTrack = new Map<string, string>();
+      for (const [date, list] of [...dates.entries()].sort()) {
+        const track = list[0].track;
+        if (perTrack.has(track)) continue;
+        const levels = levelsOfDay(list.map((s) => s.course));
+        const slots = expectedSlotsOfDay(levels, list.map((s) => ({ level: s.course.target_score, subject: s.subject })));
+        // 기대값 — 그 트랙의 내 시간 반(레벨 · 과목)
+        const want = [...new Set(list.filter(isLeaf).map((s) => `${s.course.target_score}|${s.subject}`))].sort();
+        if (JSON.stringify([...slots].sort()) !== JSON.stringify(want)) wrong++;
+        perTrack.set(track, `${track === "mwf" ? "월수금" : "화목금"}(${date.slice(5)}): ${slots.map((x) => x.replace("|", " ").toUpperCase()).join(", ")}`);
+      }
+      out.push(`${name} → ${[...perTrack.values()].join(" / ")}`);
+    }
+    console.log(out.join("\n") + `\n틀린 것 ${wrong}`);
+    expect(wrong).toBe(0);
+  });
+});

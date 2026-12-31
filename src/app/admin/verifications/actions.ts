@@ -14,7 +14,8 @@ import { assignableError } from "@/lib/enrollment-window";
 import { parseReceipt } from "@/lib/receipt";
 import { hiddenFromRoster } from "@/lib/roster-accounts";
 import { getProfileNames } from "../_lib/profile-names";
-import { receiptClassError, spartaOverlapError, type PickedSection, type ReceiptClass } from "@/lib/sparta-assignment";
+import { includedOverlapError, receiptClassError, spartaOverlapError, type PickedSection, type ReceiptClass } from "@/lib/sparta-assignment";
+import { readTermIncludes } from "@/lib/term-includes";
 import { todayKST } from "@/lib/utils";
 
 export type ActionState = {
@@ -102,6 +103,12 @@ export async function approveVerification(_prev: ActionState, formData: FormData
     const pickedSections = pickedRows as PickedSection[];
     const overlap = spartaOverlapError(pickedSections);
     if (overlap) return { error: overlap };
+    // 품는 반 + 그 안의 반(묶음 반 + 시간 반)을 함께 고르지 않는다 — 출석 도장이 반마다라 하루에 여러 번 찍어야 한다 (2026-12-31, `includedOverlapError`).
+    // 품는 관계는 DB 가 정한다. 못 읽으면 승인하지 않는다
+    const includes = await readTermIncludes(admin, pickedSections.map((s) => s.term_id));
+    if (!includes) return { error: "고른 반을 확인하지 못했어요. 새로고침한 뒤 다시 시도해 주세요." };
+    const nested = includedOverlapError(pickedSections, includes);
+    if (nested) return { error: `${nested} 안에 든 반의 체크를 풀어 주세요.` };
     // 수강증과 다른 반 — 판독이 틀렸을 수 있어, 수강증을 직접 보고 확인 체크를 하면 넘어간다
     const mismatch = formData.get("confirm_class") === "on" ? null : receiptClassError(receiptClassOf(ver.ocr_raw, ver.parsed), pickedSections);
     if (mismatch) return { error: mismatch, confirm: "class" };
@@ -214,6 +221,11 @@ export async function updateEnrollment(_prev: ActionState, formData: FormData): 
       const sameTerm = (others ?? []).flatMap((o) => (o.section && o.section.term_id === moved.term_id ? [o.section as PickedSection] : []));
       const overlap = spartaOverlapError([moved as PickedSection, ...sameTerm]);
       if (overlap) return { error: `${overlap} 겹치는 반의 배정을 먼저 해제해 주세요 (학생 관리의 반 배정).` };
+      // 품는 반 + 그 안의 반이 함께 남지 않게 (2026-12-31, `includedOverlapError`)
+      const includes = await readTermIncludes(admin, [moved.term_id]);
+      if (!includes) return { error: "배정을 확인하지 못했어요. 새로고침한 뒤 다시 시도해 주세요." };
+      const nested = includedOverlapError([moved as PickedSection, ...sameTerm], includes);
+      if (nested) return { error: `${nested} 안에 든 반의 배정을 먼저 해제해 주세요 (학생 관리의 반 배정).` };
     }
   }
 

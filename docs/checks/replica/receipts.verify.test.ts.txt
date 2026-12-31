@@ -1,0 +1,131 @@
+// 임시 검증 — 커밋하지 않는다. 운영 1월 반 편성(로컬 사본)에 실제 판독 · 대조 · 자동 승인 코드를 돌린다.
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { autoApproveBlockers } from "@/lib/auto-approve";
+import type { EnrollSection } from "@/lib/enroll-options";
+import { hasComboSection, matchSections, twoWeekSpots } from "@/lib/match-sections";
+import { parseReceipt, readEnoughFor, receiptHasName } from "@/lib/receipt";
+import { decideVerification } from "@/lib/verify-decision";
+
+const DIR = process.env.VERIFY_DIR ?? "";
+const J = JSON.parse(readFileSync(`${DIR}/jan.json`, "utf8"));
+const R = JSON.parse(readFileSync(`${DIR}/receipts.json`, "utf8")) as { id: number; user: string; result: string | null; matched: number | null; text: string | null; p: Record<string, unknown> }[];
+const TODAY = "2026-12-31";
+const course = new Map<number, { id: number; name: string; program: string; target_score: number; course_type: string }>(J.courses.map((c: { id: number }) => [c.id, c]));
+type Row = [number, number, null, string, null, null, string, string, string, number, string | null, null, null, string, null, string | null, boolean, boolean, string | null];
+const rows = J.sections as Row[];
+const sections: EnrollSection[] = rows
+  .filter((s) => s[13] !== "draft")
+  .map((s) => ({ id: s[0], track: s[3], time_block: s[6], subject: s[18], term: { year: 2027, month: 1 }, course: course.get(s[1])! }));
+const TR: Record<string, string> = { mwf: "월수금", ttf: "화목금" };
+const label = (id: number) => {
+  const s = rows.find((r) => r[0] === id)!;
+  return `${course.get(s[1])!.code} ${s[6]} ${TR[s[3]]}`;
+};
+const names = new Map<string, string>([...J.students, ...J.staff].map((p: { id: string; name: string }) => [p.id, p.name]));
+const enrolled = (user: string) => (J.enrollments as [number, string, number, string, number][]).filter((e) => e[1] === user).map((e) => e[2]).sort((a, b) => a - b);
+const spots = twoWeekSpots(sections, []);
+const cleanFlags = { duplicateImage: false, staleCapture: false, sameCapture: false, alreadyEnrolled: [], decidedBefore: null } as const;
+
+function run(text: string, studentName: string) {
+  const parsed = parseReceipt(text);
+  const nameMatches = receiptHasName(parsed.text, studentName);
+  const decision = decideVerification(parsed, [{ year: 2027, month: 1 }], TODAY);
+  const match = matchSections(parsed, sections, { twoWeekSpots: spots });
+  const matched = match.result.kind === "match" ? match.result : null;
+  const blockers = autoApproveBlockers({ parsed, nameMatches, flags: cleanFlags, matched: !!matched, periodUnclear: matched?.periodUnclear === true, monthUnclear: matched?.monthUnclear === true });
+  const enough = readEnoughFor(studentName, { periodKeys: spots, spartaPair: hasComboSection(sections) })(text);
+  return { parsed, nameMatches, decision, match: match.result, matched, blockers, enough };
+}
+const same = (a: readonly number[], b: readonly number[]) => a.length === b.length && [...a].sort().every((v, i) => v === [...b].sort()[i]);
+
+describe("1월 수강증 → 반 배치 (실제 코드 · 운영 반 편성)", () => {
+  it("실제 수강증 원문 다시 돌리기", () => {
+    const out: string[] = [];
+    for (const r of R) {
+      if (!r.text) continue;
+      const name = names.get(r.user) ?? "";
+      const x = run(r.text, name);
+      const actual = enrolled(r.user);
+      const ids = x.matched?.sectionIds ?? [];
+      const verdict = x.decision.kind !== "review" && x.decision.kind !== "reject" && x.decision.kind !== "upcoming" ? "" : `[${x.decision.kind}] `;
+      out.push(
+        `#${r.id} ${name} | ${x.parsed.mode}(${x.parsed.modeEvidence}) ${x.parsed.program} L${x.parsed.level} 짝${x.parsed.spartaPair ?? "-"} 주${x.parsed.weekly} ${x.parsed.time?.timeBlock ?? "?"} 달${x.parsed.courseMonth ?? x.parsed.startMonth ?? "?"}` +
+          `\n     지금 코드: ${verdict}${x.match.kind}${x.match.kind === "match" ? " → " + ids.map(label).join(" + ") : " (" + ("reason" in x.match ? x.match.reason : "") + ")"} | 자동승인 막힘: ${x.blockers.join(",") || "없음"}` +
+          `\n     운영 배정: ${actual.map(label).join(" + ") || "(없음 — " + (r.result ?? "검토 대기") + ")"} | ${same(ids, actual) ? "같음" : "다름"}`,
+      );
+    }
+    console.log(out.join("\n"));
+    expect(out.length).toBeGreaterThan(0);
+  });
+
+  it("앞으로 올 현장 수강증 — 반 유형마다", () => {
+    const receipt = (o: { goal: number; level: string; kind?: string; teacher?: string; room: string; days: string; time: string; fee: string; badge?: string }) =>
+      [
+        "동시등록최대 18%혜택!      02:03:37 후종료",
+        "<       수강증",
+        "현재시간 2026-12-31 09:00:00",
+        o.badge ?? "01월 과정",
+        `역전토익 [${o.kind ?? "종합반"}]`,
+        "",
+        `${o.goal} 목표`,
+        "",
+        "수강생 _ 홍길동",
+        "",
+        "수강센터. 부산 서면센터",
+        "",
+        `강사       ${o.teacher ?? "이혜영ㆍ이영수"}`,
+        "",
+        `레벨 _ ${o.level}`,
+        "",
+        `강의실 _ ${o.room}`,
+        "",
+        `수강요일   ${o.days}`,
+        "",
+        `수강시간 ${o.time}`,
+        "",
+        `수강료 _ ${o.fee}`,
+      ].join("\n");
+    const W5 = "[4주-01/04] 주5일 (월18회)";
+    const MWF = "[4주-01/04] 월수금 (월9회)";
+    const TTF = "[4주-01/05] 화목금 (월9회)";
+    const P = (pair: string) => `[4주-01/04] 주5일 프리미어반\n\n(${pair}) (월18회)`;
+    const cases: { name: string; text: Omit<Parameters<typeof receipt>[0], "room">; want: number[] | "review" }[] = [
+      { name: "650 종합 10:00~12:10 주5일", text: { goal: 650, level: "650+", days: W5, time: "10:00~12:10", fee: "309,600원" }, want: [635, 623] },
+      { name: "650 종합 10:00~12:10 월수금", text: { goal: 650, level: "650+", days: MWF, time: "10:00~12:10", fee: "182,000원" }, want: [635] },
+      { name: "650 종합 12:30~14:40 화목금", text: { goal: 650, level: "650+", days: TTF, time: "12:30~14:40", fee: "182,000원" }, want: [620] },
+      { name: "750 종합 12:30~14:40 주5일", text: { goal: 750, level: "750+", days: W5, time: "12:30~14:40", fee: "307,600원" }, want: [611, 641] },
+      { name: "750 단과 RC 11:10~12:10 월수금", text: { goal: 750, level: "750+", kind: "RC", teacher: "이영수", days: MWF, time: "11:10~12:10", fee: "108,000원" }, want: [612] },
+      { name: "650 60분 10:00~11:00 주5일", text: { goal: 650, level: "650+", days: W5, time: "10:00~11:00", fee: "180,000원" }, want: [634, 622] },
+      { name: "850 15:40~17:00 주5일", text: { goal: 850, level: "850+", days: W5, time: "15:40~17:00", fee: "216,000원" }, want: [624, 600] },
+      { name: "850 15:40~17:00 월수금", text: { goal: 850, level: "850+", kind: "RC", teacher: "이영수", days: MWF, time: "15:40~17:00", fee: "132,000원" }, want: [624] },
+      { name: "650 저녁 18:30~20:40 주5일", text: { goal: 650, level: "650+", days: W5, time: "18:30~20:40", fee: "309,600원" }, want: [629, 617] },
+      { name: "750 저녁 18:30~20:40 월수금", text: { goal: 750, level: "750+", days: MWF, time: "18:30~20:40", fee: "182,000원" }, want: [608] },
+      { name: "650 스파르타 (650+750) 10:00~14:40", text: { goal: 650, level: "중급속성", days: P("650+750"), time: "10:00~14:40", fee: "540,000원" }, want: [605, 645] },
+      { name: "750 스파르타 (650+850) 12:30~17:00", text: { goal: 750, level: "실전속성", days: P("650+850"), time: "12:30~17:00", fee: "486,000원" }, want: [604, 647] },
+      { name: "750 스파르타 (650+850) 15:40~20:40", text: { goal: 750, level: "실전속성", days: P("650+850"), time: "15:40~20:40", fee: "486,000원" }, want: [603, 646] },
+      { name: "850 스파르타 (750+850) 12:30~17:00 · 레벨 칸 '실전속성'", text: { goal: 850, level: "실전속성", days: P("750+850"), time: "12:30~17:00", fee: "486,000원" }, want: [602, 649] },
+      { name: "850 스파르타 (750+850) 12:30~17:00 · 레벨 칸 '고득점속성'", text: { goal: 850, level: "고득점속성", days: P("750+850"), time: "12:30~17:00", fee: "486,000원" }, want: [602, 649] },
+      { name: "850 스파르타 (750+850) 15:40~20:40", text: { goal: 850, level: "실전속성", days: P("750+850"), time: "15:40~20:40", fee: "486,000원" }, want: [601, 648] },
+      { name: "850 2주완성 15:40~17:00 주5일", text: { goal: 850, level: "850+", days: "[2주-01/04] 주5일 (월9회)", time: "15:40~17:00", fee: "108,000원" }, want: [625, 598] },
+      { name: "속성반인데 괄호 짝을 못 읽음 (750 목표 실전속성)", text: { goal: 750, level: "실전속성", days: "[4주-01/04] 주5일 프리미어반\n\n(월18회)", time: "12:30~17:00", fee: "486,000원" }, want: "review" },
+      { name: "속성반 괄호 짝에 띄어쓰기 (650 + 850)", text: { goal: 750, level: "실전속성", days: P("650 + 850"), time: "12:30~17:00", fee: "486,000원" }, want: [604, 647] },
+    ];
+    const out: string[] = [];
+    let wrong = 0;
+    for (const c of cases) {
+      for (const room of ["별도공지", "701호"]) {
+        const x = run(receipt({ ...c.text, room }), "홍길동");
+        const ids = x.matched?.sectionIds ?? [];
+        const auto = !!x.matched && x.blockers.length === 0 && x.decision.kind !== "reject" && x.decision.kind !== "upcoming";
+        const ok = c.want === "review" ? !auto : auto && same(ids, c.want) && x.parsed.mode === "onsite";
+        if (!ok) wrong++;
+        out.push(
+          `${ok ? "OK  " : "FAIL"} ${c.name} [강의실 ${room}] → ${x.parsed.mode} · ${auto ? "자동 등업" : "검토 대기"} · ${x.match.kind}${ids.length ? " " + ids.map(label).join(" + ") : ""}${"reason" in x.match ? " (" + x.match.reason + ")" : ""}${x.blockers.length ? " · 막힘 " + x.blockers.join(",") : ""}${x.decision.kind !== "review" ? "" : ""}${x.enough ? "" : " · 판독 계속(readEnough=false)"}`,
+        );
+      }
+    }
+    console.log(out.join("\n") + `\n틀린 것 ${wrong}`);
+    expect(wrong).toBe(0);
+  });
+});

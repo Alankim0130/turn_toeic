@@ -8,7 +8,8 @@ import { assignableError, orderWindow } from "@/lib/enrollment-window";
 import { promoteToStudent } from "@/lib/student-role";
 import { todayKST } from "@/lib/utils";
 import { hiddenFromRoster } from "@/lib/roster-accounts";
-import { spartaOverlapError, type PickedSection } from "@/lib/sparta-assignment";
+import { includedOverlapError, spartaOverlapError, type PickedSection } from "@/lib/sparta-assignment";
+import { readTermIncludes } from "@/lib/term-includes";
 import type { TablesInsert } from "@/lib/supabase/database.types";
 import { recheckAfterRename } from "@/app/my/account/recheck";
 
@@ -122,6 +123,12 @@ export async function assignSections(_prev: StudentActionState, formData: FormDa
     const already = (existing ?? []).flatMap((e) => (e.section && termIds.includes(e.section.term_id) && !sectionIds.includes(e.section.id) ? [e.section as PickedSection] : []));
     const overlap = spartaOverlapError([...(sections as PickedSection[]), ...already]);
     if (overlap) return { error: `${overlap} 이미 배정된 반이면 먼저 그 배정을 해제해 주세요.` };
+    // 품는 반 + 그 안의 반(묶음 반 + 시간 반)을 함께 배정하지 않는다 — 출석 도장이 반마다라 하루에 여러 번 찍어야 한다 (2026-12-31, `includedOverlapError`).
+    // 품는 관계는 DB 가 정한다. 못 읽으면 배정하지 않는다
+    const includes = await readTermIncludes(admin, termIds);
+    if (!includes) return { error: "반을 확인하지 못했어요. 새로고침한 뒤 다시 시도해 주세요." };
+    const nested = includedOverlapError([...(sections as PickedSection[]), ...already], includes);
+    if (nested) return { error: `${nested} 이미 배정된 반이면 먼저 그 배정을 해제해 주세요.` };
   }
 
   // 수강증 승인과 같은 규칙 (`enrollment-window.ts`) — 한 달의 반만, 종강 전 반만, 기간 = 반의 개강일~종강일
