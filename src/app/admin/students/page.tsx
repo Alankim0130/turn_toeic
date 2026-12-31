@@ -9,6 +9,7 @@ import { signedAvatarUrls } from "@/lib/avatar-url";
 import { STUDY_KIND_LABEL, STUDY_KINDS, termParam } from "@/lib/study";
 import { week5SectionIds, groupWeek5 } from "@/lib/week5";
 import { collapseIncludedSections } from "@/lib/included-sections";
+import { cardEnrollments } from "@/lib/roster-card";
 import { isSpartaProgram } from "@/lib/timetable";
 import { SINGLE_SUBJECT_LABEL, singleSubjectOf } from "@/lib/section-type";
 import { filterRoster, groupByLevel, ROSTER_NAME, rosterFileName, rosterPeriod, rosterTerms, type RosterBy } from "@/lib/class-roster";
@@ -214,8 +215,10 @@ export default async function StudentsPage({
     // 등록생 · 예비등록생은 **날짜로** 가른다 (개강일 ≤ 오늘 ≤ 종강일 / 오늘 < 개강일) — getRosterSets 와 같다
     const prelimOrder = orders.filter((o) => today < o.activates_on).sort((a, b) => a.activates_on.localeCompare(b.activates_on))[0];
     const activeOrder = orders.filter((o) => o.activates_on <= today && today <= o.access_until).sort((a, b) => b.access_until.localeCompare(a.access_until))[0];
-    // 등록생 · 예비등록생 탭에는 **아직 종강하지 않은 반**만 — 지난 달 반이 이번 달 반 옆에 쌓이지 않게 (2026-09-22)
-    const allEnroll = (enrollByUser.get(p.id) ?? []).filter((e) => (tab === "active" || tab === "preliminary" ? !!e.section && e.section.closes_at >= today : true));
+    // 카드에는 **아직 종강하지 않은 반**만 — 지난 달 반이 이번 달 반 옆에 쌓이지 않게 (2026-09-22 등록생 · 예비등록생 탭 → 2027-01-01 모든 탭 · 검색:
+    // Alan "깔끔하게 이번달만 표시되도록 하고 이전기록은 학생을 클릭했을 때 볼 수 있도록"). 그런 반이 없으면 가장 최근 달만 (`cardEnrollments`).
+    // 지난 이력은 학생을 누르면 나오는 화면의 `반 배정` 에 다 있다
+    const allEnroll = cardEnrollments(enrollByUser.get(p.id) ?? [], today);
     // 속성반이 품는 시간 반 줄은 속성반 한 줄로 — 표시만 (배정 · 권한은 그대로). 묶은 줄의 id 는 음수(배정이 아니라 줄의 key 로만 쓴다)
     const myEnroll = collapseIncludedSections(allEnroll, sectionIncludes, spartaSections, (c, covered) => ({ ...covered[0], id: -c.id, section: c }));
     // "N월 예비등록생" 의 N 은 **기수의 달** — 개강일의 달이 아니다 (10월 기수가 9/30 에 개강할 수 있다)
