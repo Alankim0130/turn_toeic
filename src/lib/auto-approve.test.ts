@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { autoApproveBlockers, BLOCKER_LABEL, blockerLines, manualAutoApproveBlockers, type AutoApproveBlocker, type AutoApproveInput } from "./auto-approve";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { autoApproveBlockers, BLOCKER_LABEL, blockerLines, manualAutoApproveBlockers, manualNothingToFix, type AutoApproveBlocker, type AutoApproveInput } from "./auto-approve";
 
 const quiet = { duplicateImage: false, staleCapture: false, sameCapture: false, alreadyEnrolled: [], decidedBefore: null } as const;
 const ok: AutoApproveInput = {
@@ -90,5 +92,39 @@ describe("승인 화면의 까닭 한 줄 — 반 대조가 남긴 문장을 적
     expect(blockerLines(["no_match"], null)).toEqual([BLOCKER_LABEL.no_match]);
     expect(blockerLines(["no_match"])).toEqual([BLOCKER_LABEL.no_match]);
     expect(blockerLines(["mystery", "palette"], "수강월을 읽지 못해")).toEqual([BLOCKER_LABEL.palette]);
+  });
+});
+
+/**
+ * 2027-01-01 운영 #692 · #693 (Alan — "왜 자동등업이 안된거야?") — 수강증만 올려 자동 등업된 학생이 1분 뒤 같은 수강증으로 같은 반을 골라 수동 등업신청을 또 냈다.
+ * 정정 요청(`correctionOf`)으로 검토 대기에 남았는데 고른 반이 이미 배정된 그 반이라 강사가 할 일이 없었다.
+ */
+describe("수동 등업신청 — 고칠 것이 없는 신청은 검토 대기에 넣지 않는다 (manualNothingToFix)", () => {
+  it("같은 수강증이 이미 승인돼 있고 고른 반에 전부 배정돼 있으면 고칠 것이 없다", () => {
+    expect(manualNothingToFix({ priorApproved: true, chosenIds: [643], alreadyEnrolled: [643] })).toBe(true);
+    // 주5일 두 반 다 배정돼 있다
+    expect(manualNothingToFix({ priorApproved: true, chosenIds: [632, 620], alreadyEnrolled: [620, 632] })).toBe(true);
+  });
+
+  it("고른 반이 하나라도 지금 배정과 다르면 진짜 정정 요청이다 — 강사가 본다", () => {
+    expect(manualNothingToFix({ priorApproved: true, chosenIds: [612], alreadyEnrolled: [643] })).toBe(false);
+    expect(manualNothingToFix({ priorApproved: true, chosenIds: [632, 620], alreadyEnrolled: [632] })).toBe(false);
+  });
+
+  it("같은 수강증이 승인된 적이 없으면 보지 않는다 (다른 수강증 · 첫 신청) · 고른 반이 없으면 아니다", () => {
+    expect(manualNothingToFix({ priorApproved: false, chosenIds: [643], alreadyEnrolled: [643] })).toBe(false);
+    expect(manualNothingToFix({ priorApproved: true, chosenIds: [], alreadyEnrolled: [643] })).toBe(false);
+  });
+
+  it("수동 등업신청이 이 판정을 쓴다 — 바로 닫고 기록은 남기며, 확인 중이던 수강증을 지우지 않는다", () => {
+    const src = readFileSync(join(process.cwd(), "src/app/my/verify/actions.ts"), "utf8");
+    const body = src.slice(src.indexOf("export async function submitManualVerification"));
+    expect(body).toContain("const nothingToFix = manualNothingToFix({ priorApproved: !!prior, chosenIds: resolved.sectionIds, alreadyEnrolled: flags.alreadyEnrolled });");
+    expect(body).toContain("if (!nothingToFix) await replacePendingReceipts(");
+    expect(body).toContain('result: nothingToFix ? "closed" : null,');
+    expect(body).toContain('reject_reason: nothingToFix ? "이미 같은 수강증으로 승인돼 있어요" : null,');
+    expect(body).toContain("return { ok: true, alreadyApproved: true };");
+    // 바로 닫는 신청은 강사에게 알리지 않는다 (알림보다 먼저 돌아간다)
+    expect(body.indexOf("if (nothingToFix) {")).toBeLessThan(body.indexOf("notifyNew(admin, user.id, true);"));
   });
 });

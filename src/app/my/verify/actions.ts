@@ -19,7 +19,7 @@ import { hasComboSection, matchSections, twoWeekSpots } from "@/lib/match-sectio
 import { assignedLabels } from "@/lib/assigned-label";
 import { approveVerificationWith } from "@/lib/approve-verification";
 import { receiptFlags, type FlagInput } from "@/lib/verify-flags";
-import { autoApproveBlockers, manualAutoApproveBlockers } from "@/lib/auto-approve";
+import { autoApproveBlockers, manualAutoApproveBlockers, manualNothingToFix } from "@/lib/auto-approve";
 import { readAutoVerify } from "@/lib/auto-verify";
 import { sendTextbookNotice } from "@/lib/textbook-guide";
 import type { TextbookNotice } from "@/lib/textbook";
@@ -537,9 +537,13 @@ export async function submitManualVerification(input: {
   const prior = sameCaptureRow(approvedRows ?? [], { path: filePath, hash: outcome.hash, capturedAt: read?.parsed.capturedAt ?? null });
   // 받아 둘 다음 달 수강증 · 거절감인 수강증(다른 센터 · 지난달)은 자동 등업하지 않는다 — 대조도 대개 못 맞추지만 한 번 더 막는다
   const autoApprove = auto.on && !prior && decision?.kind === "review" && !!matched && blockers?.length === 0;
+  // 같은 수강증이 이미 승인돼 있고 고른 반에 전부 배정돼 있다 — 고칠 것이 없는 신청이라 검토 대기에 넣지 않고 바로 닫는다 (2027-01-01, `manualNothingToFix`).
+  // 기록은 남긴다. 수강증만 올리기의 `alreadyApproved` 와 같은 처리다
+  const nothingToFix = manualNothingToFix({ priorApproved: !!prior, chosenIds: resolved.sectionIds, alreadyEnrolled: flags.alreadyEnrolled });
 
-  // 같은 등록(같은 그림 · 같은 반 · 같은 시간)을 다시 낸 것만 바꿔 넣는다 — 단과를 둘 산 학생이 수동 신청을 두 번 내도 첫째가 남는다 (2026-10-06)
-  await replacePendingReceipts(admin, user.id, filePath, uploadSeat(filePath, outcome, sections, resolved.sectionIds));
+  // 같은 등록(같은 그림 · 같은 반 · 같은 시간)을 다시 낸 것만 바꿔 넣는다 — 단과를 둘 산 학생이 수동 신청을 두 번 내도 첫째가 남는다 (2026-10-06).
+  // 바로 닫는 신청은 접수된 것이 아니라 확인 중이던 수강증을 대신하지 못한다
+  if (!nothingToFix) await replacePendingReceipts(admin, user.id, filePath, uploadSeat(filePath, outcome, sections, resolved.sectionIds));
 
   const { data: inserted, error } = await admin
     .from("enrollment_verifications")
@@ -548,7 +552,8 @@ export async function submitManualVerification(input: {
       file_path: filePath,
       source: "manual",
       requested_section_ids: resolved.sectionIds,
-      result: null,
+      result: nothingToFix ? "closed" : null,
+      reject_reason: nothingToFix ? "이미 같은 수강증으로 승인돼 있어요" : null,
       ocr_raw: outcome.ocr,
       parsed: read ? parsedSummary(read) : null,
       file_hash: outcome.hash,
@@ -567,6 +572,11 @@ export async function submitManualVerification(input: {
     .single();
   if (error?.code === "23505") return { ok: false, error: "같은 수강증이 방금 접수됐어요. 화면을 새로고침해 확인해 주세요." };
   if (error || !inserted) return { ok: false, error: "접수 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요." };
+
+  if (nothingToFix) {
+    done();
+    return { ok: true, alreadyApproved: true };
+  }
 
   if (autoApprove && read) {
     const approved = await approveNow(admin, { verificationId: inserted.id, userId: user.id, sections, sectionIds: resolved.sectionIds, read });

@@ -128,6 +128,20 @@ export function manualAutoApproveBlockers(
   return out;
 }
 
+/**
+ * 수동 등업신청이 **고칠 것이 없는 신청**인가 (2027-01-01 운영 #693 — Alan "왜 자동등업이 안된거야?").
+ *
+ * 수강증만 올려 자동 등업된 학생이 1분 뒤 **같은 수강증으로 같은 반을 골라** 수동 등업신청을 또 냈다. 같은 그림이 그 달 반으로 승인돼 있어
+ * "반이 달라요" 정정 요청(`correctionOf`)으로 검토 대기에 남았는데, 고른 반이 이미 배정된 그 반이라 강사가 할 일이 없다 — 등업된 학생이 수동 대기 목록에 서 있었다.
+ * 같은 수강증이 이미 승인돼 있고(`priorApproved`) **고른 반에 전부 배정돼 있으면** 검토 대기에 넣지 않고 바로 닫는다 — 수강증만 올리기의 "이미 승인된 수강증을 또 올렸다" 와 같다.
+ * 고른 반이 하나라도 지금 배정과 다르면 진짜 정정 요청이라 예전처럼 강사가 본다.
+ */
+export function manualNothingToFix(input: { priorApproved: boolean; chosenIds: readonly number[]; alreadyEnrolled: readonly number[] }): boolean {
+  if (!input.priorApproved || input.chosenIds.length === 0) return false;
+  const mine = new Set(input.alreadyEnrolled);
+  return input.chosenIds.every((id) => mine.has(id));
+}
+
 /** 승인 화면에 적는 말 — "왜 자동 등업이 안 됐나" (candidates.blockers) */
 export const BLOCKER_LABEL: Record<AutoApproveBlocker, string> = {
   no_match: "딱 맞는 반을 못 찾음",
