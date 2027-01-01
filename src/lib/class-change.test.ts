@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { classChangeLog, planClassChange, type ChangeEnrollment, type ChangeSection } from "./class-change";
 
@@ -45,16 +47,52 @@ describe("반을 바꾼 수강증 — 그날 검토 대기에 쌓였던 실제 �
     if (plan.kind === "replace") expect(plan.remove.map((e) => e.section.id)).toEqual([41]);
   });
 
-  it("750 LC단과가 있는데 850 주5일 140분 (#113) — 다른 레벨 · 안 겹친다 → 강사가 본다 (그 학생은 둘 다 들었다)", () => {
+  // 2027-01-01 부터 아래 둘은 강사에게 넘기지 않고 **더한다** — 그날까지 강사에게 간 것 중 승인된 9건이 모두 더한 것이었다 (Alan "다른가능성도 잡아줘")
+  it("750 LC단과가 있는데 850 주5일 140분 (#113) — 다른 레벨 · 안 겹친다 → 더한다 (그 학생은 둘 다 들었다). 750 반은 그대로", () => {
     const existing = enrolled(81, 81, sec(51, 750, "mwf", "10:00~11:00", "lc", "B"));
     const next = [sec(52, 850, "mwf", "12:30~15:00"), sec(53, 850, "ttf", "12:30~15:00")];
-    expect(planClassChange({ next, existing })).toEqual({ kind: "review", reason: expect.stringContaining("다른 레벨") });
+    expect(planClassChange({ next, existing })).toEqual({ kind: "add", kept: [51] });
   });
 
-  it("단과를 하나 더 산 학생 (650 월수금 10:00 RC + 화목금 11:10 RC) → 강사가 본다 — 첫째 단과를 빼지 않는다", () => {
+  it("단과를 하나 더 산 학생 (650 월수금 10:00 RC + 화목금 11:10 RC) → 더한다 — 첫째 단과를 빼지 않는다", () => {
     const existing = enrolled(1, 1, sec(61, 650, "mwf", "10:00~11:00", "rc", "B"));
     const next = [sec(62, 650, "ttf", "11:10~12:10", "rc", "A")];
-    expect(planClassChange({ next, existing })).toEqual({ kind: "review", reason: expect.stringContaining("단과") });
+    expect(planClassChange({ next, existing })).toEqual({ kind: "add", kept: [61] });
+  });
+});
+
+/**
+ * 2027-01-01 운영 #692 · #694 (Alan — "○○○은 왜 자동등업이 안된거야?") — 1월 750 화목금 10:00 RC단과(A)로 자동 등업된 학생이 2분 뒤
+ * 750 월수금 11:10 RC단과(B) 수강증을 올렸다. 반은 맞게 찾았는데 "단과를 하나 더 들은 건지 바꾼 건지" 로 검토 대기에 남았다.
+ */
+describe("시간이 겹치지 않는 다른 반의 수강증은 더한다 (add)", () => {
+  it("운영에서 본 모양 — RC단과 화목금 10:00(A) + 월수금 11:10(B)", () => {
+    const existing = enrolled(952, 692, sec(643, 750, "ttf", "10:00~11:00", "rc", "A"));
+    expect(planClassChange({ next: [sec(612, 750, "mwf", "11:10~12:10", "rc", "B")], existing })).toEqual({ kind: "add", kept: [643] });
+  });
+
+  it("LC단과 + RC단과 (과목이 다르다) · 강사가 직접 넣은 다른 레벨 배정이 있어도 더한다 — 아무것도 빼지 않는다", () => {
+    const lc = enrolled(3, 3, sec(201, 650, "mwf", "11:10~12:10", "lc", "B"));
+    expect(planClassChange({ next: [sec(202, 650, "mwf", "10:00~11:00", "rc", "A")], existing: lc })).toEqual({ kind: "add", kept: [201] });
+    const byStaff = enrolled(4, null, sec(203, 750, "mwf", "10:00~11:00", "lc", "A"));
+    expect(planClassChange({ next: [sec(204, 850, "mwf", "15:40~17:00", "rc", "A")], existing: byStaff })).toEqual({ kind: "add", kept: [203] });
+  });
+
+  it("시간이 겹치면 더하지 않는다 — 예전처럼 바꾼 것이다 (같은 트랙 같은 시간의 다른 레벨)", () => {
+    const existing = enrolled(5, 5, sec(211, 650, "mwf", "10:00~11:00", "rc", "A"));
+    expect(planClassChange({ next: [sec(212, 750, "mwf", "10:00~11:00", "lc", "A")], existing }).kind).toBe("replace");
+  });
+
+  it("시간을 견줄 수 없으면(시간대가 없는 반) 더하지 않는다 — 강사가 본다", () => {
+    const existing = enrolled(6, 6, { ...sec(221, 750, "mwf", "10:00~11:00", "lc", "A"), time_block: null });
+    expect(planClassChange({ next: [sec(222, 850, "mwf", "15:40~17:00", "rc", "A")], existing })).toEqual({ kind: "review", reason: expect.stringContaining("다른 레벨") });
+    const noMonth = enrolled(7, 7, { ...sec(223, 750, "mwf", "10:00~11:00", "lc", "A"), month: null });
+    // 달을 모르는 칸은 겹칠 수 있다고 본다 (같은 트랙 · 같은 시간)
+    expect(planClassChange({ next: [{ ...sec(224, 850, "mwf", "10:00~11:00", "rc", "A"), month: null }], existing: noMonth }).kind).toBe("review");
+  });
+
+  it("승인 화면 기록 — 무엇을 그대로 뒀는지 남긴다", () => {
+    expect(classChangeLog({ kind: "add", kept: [643] })).toEqual({ kind: "add", kept: [643] });
   });
 });
 
@@ -135,5 +173,28 @@ describe("승인 화면 기록 (candidates.classChange)", () => {
     });
     expect(classChangeLog({ kind: "review", reason: "까닭" })).toEqual({ kind: "review", reason: "까닭" });
     expect(classChangeLog({ kind: "none" })).toBeNull();
+  });
+});
+
+describe("두 길이 같은 판정을 쓴다 — 수강증만 올리기 · 수동 등업신청", () => {
+  const src = readFileSync(join(process.cwd(), "src/app/my/verify/actions.ts"), "utf8");
+  it("수강증만 올리기 — 그 달 반이 이미 있다는 것 하나만 걸렸을 때 더하거나 바꿔 넣는다", () => {
+    const body = src.slice(src.indexOf("export async function submitVerification"), src.indexOf("export async function submitManualVerification"));
+    expect(body).toContain('const add = change?.kind === "add";');
+    expect(body).toContain("const autoApprove = auto.on && held == null && !!matched && (blockers?.length === 0 || !!replace || add);");
+  });
+
+  it("수동 등업신청 — 더하기만 한다 (바꿔 넣기는 예전처럼 강사가 본다). 같은 수강증의 정정 요청 · 받아 둘 수강증은 보지 않는다", () => {
+    const body = src.slice(src.indexOf("export async function submitManualVerification"));
+    expect(body).toContain('const onlyEnrolled = !!blockers && blockers.length > 0 && blockers.every((b) => b === "already_enrolled");');
+    expect(body).toContain('auto.on && !prior && decision?.kind === "review" && !!matched && onlyEnrolled ? await planClassChangeFor(admin, user.id, resolved.sectionIds) : null;');
+    expect(body).toContain('const autoApprove = auto.on && !prior && decision?.kind === "review" && !!matched && (blockers?.length === 0 || add);');
+    expect(body).not.toContain("replace:");
+  });
+
+  it("승인 화면이 더한 것을 적는다 — 반을 옮긴 학생이면 강사가 이전 반을 해제한다", () => {
+    const page = readFileSync(join(process.cwd(), "src/app/admin/verifications/[id]/page.tsx"), "utf8");
+    expect(page).toContain('change?.kind === "add" && v.result === "approved"');
+    expect(page).toContain("반을 옮긴 학생이면 학생 관리에서 이전 반을 해제해 주세요.");
   });
 });

@@ -154,7 +154,7 @@ export default async function VerificationDetailPage({
     /** 자동 승인을 막은 까닭 (`autoApproveBlockers`, 2026-09-22) */
     blockers?: string[];
     /** 반을 바꾼 수강증인지 본 기록 (2026-10-06 — `class-change.ts`). replace = 이전 등록을 빼고 바꿔 넣었다 · review = 강사에게 넘겼다 */
-    classChange?: { kind?: string; reason?: string; receipts?: number[]; removed?: number[] };
+    classChange?: { kind?: string; reason?: string; receipts?: number[]; removed?: number[]; kept?: number[] };
   } | null;
   // 자동 승인 뒤 학생이 "반이 달라요" 로 낸 정정 요청 — 새로 승인하면 등록이 두 건 생기니 기존 승인의 배정 수정으로 보낸다 (2026-09-18)
   const correctionOf = typeof matchLog?.correctionOf === "number" ? matchLog.correctionOf : null;
@@ -243,9 +243,15 @@ export default async function VerificationDetailPage({
         : v.result === null
           ? "반을 바꾼 수강증으로 보고 바꿔 넣으려 했지만 승인 단계에서 막혔어요 — 지금 배정을 보고 직접 처리해 주세요."
           : null
-      : change?.kind === "review" && change.reason && v.result === null
-        ? `반을 바꾼 수강증인지 기계가 가리지 못했어요 — ${change.reason}.`
-        : null;
+      : change?.kind === "add" && v.result === "approved"
+        ? // 시간이 겹치지 않는 다른 반의 수강증 — 더했다 (2027-01-01). 반을 옮긴 학생이었다면 옛 반이 남으니 강사가 알 수 있게 적는다
+          `그 달 다른 반${(() => {
+            const kept = (change.kept ?? []).map((id) => candidates.find((c) => c.id === id)?.label ?? `반 #${id}`);
+            return kept.length > 0 ? `(${kept.join(" / ")})` : "";
+          })()}이 이미 있는 학생이에요 — 시간이 겹치지 않아 이 수강증의 반을 더해 자동 등업했어요. 반을 옮긴 학생이면 학생 관리에서 이전 반을 해제해 주세요.`
+        : change?.kind === "review" && change.reason && v.result === null
+          ? `반을 바꾼 수강증인지 기계가 가리지 못했어요 — ${change.reason}.`
+          : null;
   const systemNotes = [
     changeNote,
     matchLog?.sectionsUnread && v.result === null

@@ -730,3 +730,25 @@ describe("레벨은 카드 칸의 숫자가 먼저 (2026-09-30 — 한 번만 `6
     expect(parseReceipt("역전토익 850\n수강료 204,300원").levels).toEqual([850]);
   });
 });
+
+/**
+ * 2027-01-01 운영 #652 (Alan — "앞으로 또 이런현상에 발생할만게 있을까? 다른가능성도 잡아줘") — 가입 이름이 `홍길동(홍판서)` 처럼 이름 둘이면
+ * 수강증에는 하나만 적혀 있어 늘 "이름이 달라요" 로 강사 검토에 갔다. 이름은 지어낸 것이다.
+ */
+describe("가입 이름에 이름을 둘 적어 둔 학생 — 그중 하나가 수강증의 이름이면 같다", () => {
+  const text = ["역전토익 [종합반]", "850 목표", "수강생 _ 홍길동", "수강센터 부산 서면센터", "강사 이혜영 .이영수"].join("\n");
+  it("괄호 · 빗금으로 적은 두 이름 중 하나", () => {
+    expect(receiptHasName(text, "홍길동(홍판서)")).toBe(true);
+    expect(receiptHasName(text, "홍판서(홍길동)")).toBe(true);
+    expect(receiptHasName(text, "홍판서 / 홍길동")).toBe(true);
+  });
+
+  it("둘 다 수강증의 이름이 아니면 다르다 · 이름 하나는 예전 그대로", () => {
+    expect(receiptHasName(text, "홍판서(홍두깨)")).toBe(false);
+    expect(receiptHasName(text, "홍길동")).toBe(true);
+    expect(receiptHasName(text, "홍길")).toBe(false);
+    // 강사 줄의 이름으로는 통과하지 않는다 (수강생 칸만 본다)
+    expect(receiptHasName(text, "김철수(이혜영)")).toBe(false);
+    expect(receiptHasName(text, "()")).toBe(false);
+  });
+});

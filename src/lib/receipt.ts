@@ -341,7 +341,21 @@ function studentValues(text: string, hangulOnly: boolean): string[] {
  * 값이 다음 줄로 내려간 경우만 다음 줄을 본다. 라벨을 못 읽었으면 **통과시키지 않는다** — 자동 승인만 안 될 뿐 거절은 아니다.
  */
 export function receiptHasName(text: string, name: string | null | undefined): boolean {
+  return nameCandidates(name).some((one) => receiptHasOneName(text, one));
+}
+
+/**
+ * 가입 이름에 **이름을 둘 적어 둔 경우**의 이름들 — `홍길동(홍판서)` · `홍길동/홍판서` (개명 · 옛 이름을 함께 적은 것, 2027-01-01 운영 #652).
+ * 수강증에는 그중 하나만 적혀 있어 통째로 견주면 늘 달랐다 — 이름 하나하나로 견준다. 괄호 · 빗금이 없으면 그 이름 하나다.
+ * 이름은 학생이 스스로 고칠 수 있는 칸이라 이것으로 남의 수강증이 더 쉽게 통과하지는 않는다 (통째로 그 이름으로 바꿔도 같다)
+ */
+function nameCandidates(name: string | null | undefined): string[] {
   const raw = (name ?? "").normalize("NFKC").replace(/\s+/g, "");
+  const parts = raw.split(/[()[\]{}/,·]+/).filter(Boolean);
+  return parts.length > 1 ? parts : [raw];
+}
+
+function receiptHasOneName(text: string, raw: string): boolean {
   const hangulOnly = /^[가-힣]+$/.test(raw);
   const want = nameLetters(raw, hangulOnly);
   if (want.length < 2) return false;

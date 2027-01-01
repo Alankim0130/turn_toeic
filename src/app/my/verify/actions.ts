@@ -358,9 +358,11 @@ export async function submitVerification(input: { filePath: string }): Promise<S
   const onlyEnrolled = !!blockers && blockers.length > 0 && blockers.every((b) => b === "already_enrolled");
   const change = auto.on && held == null && matched && onlyEnrolled ? await planClassChangeFor(admin, user.id, matched.sectionIds) : null;
   const replace = change?.kind === "replace" ? change : null;
+  // 시간이 겹치지 않는 다른 반(다른 레벨 · 다른 단과)의 수강증 — 그 달 기존 배정은 그대로 두고 이 수강증의 반을 더한다 (2027-01-01, `class-change.ts` `add`)
+  const add = change?.kind === "add";
   const changeLog = change ? classChangeLog(change) : null;
   // 받아 두는 수강증은 지금 배정하지 않는다 — 날짜로만 달을 읽은 수강증은 대조가 다른 달 반을 고를 수 있다
-  const autoApprove = auto.on && held == null && !!matched && (blockers?.length === 0 || !!replace);
+  const autoApprove = auto.on && held == null && !!matched && (blockers?.length === 0 || !!replace || add);
   // 이미 승인된 수강증을 또 올렸다 (2026-10-02 Alan — 승인 뒤 같은 캡처를 다시 올려 검토 대기에 쌓이던 것):
   // 같은 캡처가 전에 승인됐고 그 반에 이미 배정돼 있으면 검토 대기에 넣지 않고 바로 닫는다. 기록은 남긴다
   const alreadyApproved = !rejected && !!flags && flags.decidedBefore === "approved" && flags.alreadyEnrolled.length > 0;
@@ -536,7 +538,13 @@ export async function submitManualVerification(input: {
     : { data: null };
   const prior = sameCaptureRow(approvedRows ?? [], { path: filePath, hash: outcome.hash, capturedAt: read?.parsed.capturedAt ?? null });
   // 받아 둘 다음 달 수강증 · 거절감인 수강증(다른 센터 · 지난달)은 자동 등업하지 않는다 — 대조도 대개 못 맞추지만 한 번 더 막는다
-  const autoApprove = auto.on && !prior && decision?.kind === "review" && !!matched && blockers?.length === 0;
+  // 그 달 반이 이미 있다는 것 하나만 걸렸으면 — 고른 반(= 수강증이 가리킨 반)이 시간이 겹치지 않는 다른 반인지 본다 (2027-01-01, `class-change.ts` `add`).
+  // 수강증만 올리기와 같은 판정이다. 반을 바꾼 수강증의 바꿔 넣기(`replace`)는 수동 신청에서는 하지 않는다 — 예전처럼 강사가 본다
+  const onlyEnrolled = !!blockers && blockers.length > 0 && blockers.every((b) => b === "already_enrolled");
+  const change = auto.on && !prior && decision?.kind === "review" && !!matched && onlyEnrolled ? await planClassChangeFor(admin, user.id, resolved.sectionIds) : null;
+  const add = change?.kind === "add";
+  const changeLog = change ? classChangeLog(change) : null;
+  const autoApprove = auto.on && !prior && decision?.kind === "review" && !!matched && (blockers?.length === 0 || add);
   // 같은 수강증이 이미 승인돼 있고 고른 반에 전부 배정돼 있다 — 고칠 것이 없는 신청이라 검토 대기에 넣지 않고 바로 닫는다 (2027-01-01, `manualNothingToFix`).
   // 기록은 남긴다. 수강증만 올리기의 `alreadyApproved` 와 같은 처리다
   const nothingToFix = manualNothingToFix({ priorApproved: !!prior, chosenIds: resolved.sectionIds, alreadyEnrolled: flags.alreadyEnrolled });
@@ -565,6 +573,7 @@ export async function submitManualVerification(input: {
         flags,
         ...(match ? { rule: "key-match", result: match.result, log: match.log } : {}),
         ...(blockers ? { blockers } : {}),
+        ...(changeLog ? { classChange: changeLog } : {}),
         ...(auto.on ? {} : { autoOff: auto.reason }),
       },
     })
