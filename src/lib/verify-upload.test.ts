@@ -93,8 +93,10 @@ describe("정정 요청은 같은 그림일 때만", () => {
 
   it("이미 승인된 캡처를 다시 올려 바로 닫을 때는 확인 중인 정정 요청을 지우지 않는다", () => {
     const body = fnBody(read("src/app/my/verify/actions.ts"), "submitVerification");
-    expect(body).toContain("if (!rejected && !alreadyApproved) await replacePendingReceipts(");
-    expect(body.indexOf("const alreadyApproved")).toBeLessThan(body.indexOf("await replacePendingReceipts("));
+    // 바로 닫는 것(같은 캡처가 승인돼 있다 · 새 캡처인데 그 반에 이미 있다)은 접수된 것이 아니다 — 확인 중이던 것을 대신하지 못한다
+    expect(body).toContain("const closeNow = alreadyApproved || settled;");
+    expect(body).toContain("if (!rejected && !closeNow) await replacePendingReceipts(");
+    expect(body.indexOf("const closeNow")).toBeLessThan(body.indexOf("await replacePendingReceipts("));
   });
 });
 

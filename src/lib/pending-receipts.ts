@@ -1,7 +1,17 @@
 import "server-only";
 import type { createAdminClient } from "./supabase/admin";
 import type { Json } from "./supabase/database.types";
-import { closedByApproval, replacedByUpload, seatOfRow, seatSectionIds, type ReceiptSeat, type SeatSection } from "./receipt-seat";
+import {
+  clearModeOf,
+  closedByApproval,
+  isHeldReceipt,
+  replacedByUpload,
+  seatOfRow,
+  seatSectionIds,
+  settledPendingIds,
+  type ReceiptSeat,
+  type SeatSection,
+} from "./receipt-seat";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -99,4 +109,38 @@ export async function closeSamePendingReceipts(admin: Admin, userId: string, app
     .in("id", ids)
     .is("result", null);
   if (error) console.error("[approve] 남은 검토 대기 건을 닫지 못했어요", error.message);
+}
+
+/** 이 학생의 지금 배정 — 반 id → 수강 방식. **읽지 못하면 null** (읽기 오류를 "배정 없음" 으로 판정하지 않는다 — 그때는 아무것도 닫지 않는다) */
+export async function activeEnrollmentModes(admin: Admin, userId: string): Promise<Map<number, string> | null> {
+  const { data, error } = await admin.from("enrollments").select("section_id, mode").eq("student_id", userId).eq("status", "active");
+  if (error) {
+    console.error(`[verify] 지금 배정을 읽지 못했어요: ${error.message}`);
+    return null;
+  }
+  return new Map((data ?? []).flatMap((e) => (e.section_id != null ? [[e.section_id, e.mode] as [number, string]] : [])));
+}
+
+/**
+ * 이 학생의 확인 중 등업신청 중 **가리키는 반에 이미 전부 배정된 것**을 닫는다 (`settledPendingIds`, 2027-01-02 Alan —
+ * "중복신청 대상자가 이후 이미 자동등업이 되었다면, 신청대기 기록에서 없애달라고").
+ * **배정이 바뀌는 길마다 부른다** — 수강증 승인(`approveVerificationWith` — 자동 · 강사 · 다시 맞추기) · 학생 관리의 반 배정 · 승인된 수강증의 배정 수정.
+ * 기록은 남는다(`closed`). 읽지 못하면 아무것도 닫지 않는다. 실패해도 부른 쪽의 일(승인 · 배정)은 그대로다
+ */
+export async function closeSettledPendingReceipts(admin: Admin, userId: string): Promise<void> {
+  const pending = await pendingSeats(admin, userId);
+  if (!pending || pending.length === 0) return;
+  const enrolled = await activeEnrollmentModes(admin, userId);
+  if (!enrolled) return;
+  const ids = settledPendingIds(
+    pending.map((p) => ({ id: p.row.id, sectionIds: p.seat.sectionIds, held: isHeldReceipt(p.row.candidates), mode: clearModeOf(p.row.parsed) })),
+    enrolled,
+  );
+  if (ids.length === 0) return;
+  const { error } = await admin
+    .from("enrollment_verifications")
+    .update({ result: "closed", reject_reason: "이미 그 반에 배정돼 있어요" })
+    .in("id", ids)
+    .is("result", null);
+  if (error) console.error("[verify] 이미 배정된 학생의 검토 대기 건을 닫지 못했어요", error.message);
 }

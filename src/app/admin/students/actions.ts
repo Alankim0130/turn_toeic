@@ -10,6 +10,7 @@ import { todayKST } from "@/lib/utils";
 import { hiddenFromRoster } from "@/lib/roster-accounts";
 import { includedOverlapError, spartaOverlapError, type PickedSection } from "@/lib/sparta-assignment";
 import { readTermIncludes } from "@/lib/term-includes";
+import { closeSettledPendingReceipts } from "@/lib/pending-receipts";
 import type { TablesInsert } from "@/lib/supabase/database.types";
 import { recheckAfterRename } from "@/app/my/account/recheck";
 
@@ -153,6 +154,11 @@ export async function assignSections(_prev: StudentActionState, formData: FormDa
 
   // 개강일이 지났으면 수강생으로 올린다 — 진짜 등급과 테스트 등급 둘 다 (promoteToStudent 참고)
   if (status === "active") await promoteToStudent(admin, id);
+
+  // 방금 배정한 반을 가리키던 확인 중 등업신청은 끝난 일이다 — 검토 대기에서 닫는다 (2027-01-02, `closeSettledPendingReceipts`).
+  // 강사가 수강증을 승인하지 않고 여기서 직접 배정하면 그 신청이 목록에 그대로 남았다
+  await closeSettledPendingReceipts(admin, id);
+  revalidatePath("/admin/verifications");
 
   revalidateStudent(id);
   return {

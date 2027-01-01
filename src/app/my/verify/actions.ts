@@ -19,12 +19,12 @@ import { hasComboSection, matchSections, twoWeekSpots } from "@/lib/match-sectio
 import { assignedLabels } from "@/lib/assigned-label";
 import { approveVerificationWith } from "@/lib/approve-verification";
 import { receiptFlags, type FlagInput } from "@/lib/verify-flags";
-import { autoApproveBlockers, manualAutoApproveBlockers, manualNothingToFix } from "@/lib/auto-approve";
+import { autoApproveBlockers, manualAutoApproveBlockers, manualNothingToFix, receiptAlreadySettled } from "@/lib/auto-approve";
 import { readAutoVerify } from "@/lib/auto-verify";
 import { sendTextbookNotice } from "@/lib/textbook-guide";
 import type { TextbookNotice } from "@/lib/textbook";
-import { replacePendingReceipts } from "@/lib/pending-receipts";
-import { sameCaptureRow, seatOfSections, type ReceiptSeat } from "@/lib/receipt-seat";
+import { activeEnrollmentModes, replacePendingReceipts } from "@/lib/pending-receipts";
+import { clearModeOf, sameCaptureRow, seatOfSections, type ReceiptSeat } from "@/lib/receipt-seat";
 import { planClassChangeFor } from "@/lib/class-change-db";
 import { classChangeLog } from "@/lib/class-change";
 
@@ -366,11 +366,24 @@ export async function submitVerification(input: { filePath: string }): Promise<S
   // 이미 승인된 수강증을 또 올렸다 (2026-10-02 Alan — 승인 뒤 같은 캡처를 다시 올려 검토 대기에 쌓이던 것):
   // 같은 캡처가 전에 승인됐고 그 반에 이미 배정돼 있으면 검토 대기에 넣지 않고 바로 닫는다. 기록은 남긴다
   const alreadyApproved = !rejected && !!flags && flags.decidedBefore === "approved" && flags.alreadyEnrolled.length > 0;
+  // 새로 캡처한 수강증인데 **가리키는 반에 이미 전부 배정돼 있고 수강 방식도 같다** — 자동 등업이 다른 까닭(이름 · 카드 칸 등)으로 막혀도 강사가 할 일이 없다.
+  // 검토 대기에 넣지 않고 바로 닫는다 (2027-01-02 Alan "중복신청 대상자가 이후 이미 자동등업이 되었다면, 신청대기 기록에서 없애달라고", `receiptAlreadySettled`).
+  // 지금 배정은 가리키는 반에 전부 있을 때만 읽는다 (드문 길이다)
+  const settled =
+    !rejected && !alreadyApproved && held == null && !autoApprove && !!read && !!matched && !!flags && matched.sectionIds.every((id) => flags.alreadyEnrolled.includes(id))
+      ? receiptAlreadySettled({
+          matchedIds: matched.sectionIds,
+          enrolled: await activeEnrollmentModes(admin, user.id),
+          receiptMode: clearModeOf(read.parsed),
+          suspicious: flags.duplicateImage || flags.sameCapture || flags.decidedBefore === "rejected",
+        })
+      : false;
+  const closeNow = alreadyApproved || settled;
 
   // 같은 등록을 다시 낸 것이면 확인 중인 옛 수강증을 지우고 바꿔 넣는다 (2026-09-18 → 2026-10-06 같은 등록일 때만).
   // 바로 거절한 것 · 이미 승인돼 바로 닫는 것은 바꿔 넣지 않는다 — 접수되지 않았으니 확인 중이던 수강증을 대신하지 못한다.
   // (2026-10-29 — 승인된 캡처를 또 올리면 같은 그림으로 낸 "반이 달라요" 정정 요청까지 지워져 강사가 영영 못 봤다)
-  if (!rejected && !alreadyApproved) await replacePendingReceipts(admin, user.id, filePath, uploadSeat(filePath, outcome, sections, matched?.sectionIds ?? []));
+  if (!rejected && !closeNow) await replacePendingReceipts(admin, user.id, filePath, uploadSeat(filePath, outcome, sections, matched?.sectionIds ?? []));
 
   const { data: inserted, error } = await admin
     .from("enrollment_verifications")
@@ -378,8 +391,9 @@ export async function submitVerification(input: { filePath: string }): Promise<S
       user_id: user.id,
       file_path: filePath,
       source: "auto",
-      result: rejected ? "rejected" : alreadyApproved ? "closed" : null,
-      reject_reason: rejected && decision.kind === "reject" ? decision.reason : alreadyApproved ? "이미 같은 수강증으로 승인돼 있어요" : null,
+      result: rejected ? "rejected" : closeNow ? "closed" : null,
+      reject_reason:
+        rejected && decision.kind === "reject" ? decision.reason : alreadyApproved ? "이미 같은 수강증으로 승인돼 있어요" : settled ? "이미 그 반에 배정돼 있어요" : null,
       ocr_raw: outcome.ocr,
       parsed: read ? parsedSummary(read) : null,
       // OCR 이 실패해도 파일을 받았으면 남긴다 — 다음에 누가 같은 파일을 올리면 잡힌다
@@ -416,7 +430,7 @@ export async function submitVerification(input: { filePath: string }): Promise<S
     done();
     return { ok: false, rejected: true, reason: decision.reason };
   }
-  if (alreadyApproved) {
+  if (closeNow) {
     done();
     return { ok: true, alreadyApproved: true };
   }
@@ -548,10 +562,23 @@ export async function submitManualVerification(input: {
   // 같은 수강증이 이미 승인돼 있고 고른 반에 전부 배정돼 있다 — 고칠 것이 없는 신청이라 검토 대기에 넣지 않고 바로 닫는다 (2027-01-01, `manualNothingToFix`).
   // 기록은 남긴다. 수강증만 올리기의 `alreadyApproved` 와 같은 처리다
   const nothingToFix = manualNothingToFix({ priorApproved: !!prior, chosenIds: resolved.sectionIds, alreadyEnrolled: flags.alreadyEnrolled });
+  // 새로 캡처한 수강증으로 **이미 배정된 그 반을 또 골랐다** — 수강증이 가리키는 반 = 고른 반 = 지금 배정이고 수강 방식도 같으면 강사가 할 일이 없다.
+  // 검토 대기에 넣지 않고 바로 닫는다 (2027-01-02, `receiptAlreadySettled`). 고른 반이 수강증과 다르면 닫지 않는다 — 강사가 본다
+  const settled =
+    !nothingToFix && !autoApprove && !!read && !!matched && resolved.sectionIds.every((id) => flags.alreadyEnrolled.includes(id))
+      ? receiptAlreadySettled({
+          matchedIds: matched.sectionIds,
+          chosenIds: resolved.sectionIds,
+          enrolled: await activeEnrollmentModes(admin, user.id),
+          receiptMode: clearModeOf(read.parsed),
+          suspicious: flags.duplicateImage || flags.sameCapture || flags.decidedBefore === "rejected",
+        })
+      : false;
+  const closeNow = nothingToFix || settled;
 
   // 같은 등록(같은 그림 · 같은 반 · 같은 시간)을 다시 낸 것만 바꿔 넣는다 — 단과를 둘 산 학생이 수동 신청을 두 번 내도 첫째가 남는다 (2026-10-06).
   // 바로 닫는 신청은 접수된 것이 아니라 확인 중이던 수강증을 대신하지 못한다
-  if (!nothingToFix) await replacePendingReceipts(admin, user.id, filePath, uploadSeat(filePath, outcome, sections, resolved.sectionIds));
+  if (!closeNow) await replacePendingReceipts(admin, user.id, filePath, uploadSeat(filePath, outcome, sections, resolved.sectionIds));
 
   const { data: inserted, error } = await admin
     .from("enrollment_verifications")
@@ -560,8 +587,8 @@ export async function submitManualVerification(input: {
       file_path: filePath,
       source: "manual",
       requested_section_ids: resolved.sectionIds,
-      result: nothingToFix ? "closed" : null,
-      reject_reason: nothingToFix ? "이미 같은 수강증으로 승인돼 있어요" : null,
+      result: closeNow ? "closed" : null,
+      reject_reason: nothingToFix ? "이미 같은 수강증으로 승인돼 있어요" : settled ? "이미 그 반에 배정돼 있어요" : null,
       ocr_raw: outcome.ocr,
       parsed: read ? parsedSummary(read) : null,
       file_hash: outcome.hash,
@@ -582,7 +609,7 @@ export async function submitManualVerification(input: {
   if (error?.code === "23505") return { ok: false, error: "같은 수강증이 방금 접수됐어요. 화면을 새로고침해 확인해 주세요." };
   if (error || !inserted) return { ok: false, error: "접수 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요." };
 
-  if (nothingToFix) {
+  if (closeNow) {
     done();
     return { ok: true, alreadyApproved: true };
   }

@@ -142,6 +142,36 @@ export function manualNothingToFix(input: { priorApproved: boolean; chosenIds: r
   return input.chosenIds.every((id) => mine.has(id));
 }
 
+/**
+ * 올린 수강증이 **가리키는 반에 이미 전부 배정돼 있고 수강 방식도 같은가** — 강사가 할 일이 없는 신청이다
+ * (2027-01-02 Alan — "중복신청 대상자가 이후 이미 자동등업이 되었다면, 신청대기 기록에서 없애달라고").
+ *
+ * `manualNothingToFix` · 수강증만 올리기의 `alreadyApproved` 는 **같은 캡처**가 승인돼 있을 때만 닫았다. 등업된 학생이 수강증을 **새로 캡처해** 또 내면
+ * (수동 신청으로 같은 반을 고르거나, 이름 · 카드 칸이 덜 읽혀 자동 등업이 막히면) 검토 대기에 남았다 — 이미 그 반에 있는 학생이 목록에 서 있었다.
+ * 이때도 검토 대기에 넣지 않고 바로 닫는다. 기록은 남긴다.
+ *
+ * 닫지 않는 것 (강사가 본다):
+ *  - 수강 방식이 다르다 (현장 → 불라방으로 바꾼 수강증) · 강의실 칸을 또렷이 못 읽었다 · 지금 배정을 읽지 못했다
+ *  - 수동 신청에서 **고른 반이 수강증이 가리키는 반과 다르다** — 고른 반만 믿고 닫으면 다른 반의 수강증을 강사가 영영 못 본다
+ *  - 돌려쓰기 신호(같은 파일 · 같은 초 캡처가 다른 계정에 있다) · 강사가 반려했던 캡처
+ */
+export function receiptAlreadySettled(input: {
+  /** 수강증이 가리키는 반 — 반 대조 결과 (`matchSections`) */
+  matchedIds: readonly number[] | null;
+  /** 수동 등업신청이면 학생이 고른 반 — 수강증이 가리키는 반과 같아야 한다 */
+  chosenIds?: readonly number[];
+  /** 이 학생의 지금 배정 (반 id → 수강 방식). 읽지 못했으면 null */
+  enrolled: ReadonlyMap<number, string> | null;
+  /** 강의실 칸에서 또렷이 읽은 수강 방식 (`clearModeOf`). 못 읽었으면 null */
+  receiptMode: string | null;
+  suspicious: boolean;
+}): boolean {
+  const { matchedIds, chosenIds, enrolled, receiptMode, suspicious } = input;
+  if (suspicious || !enrolled || !receiptMode || !matchedIds || matchedIds.length === 0) return false;
+  if (chosenIds && !sameIdSet(matchedIds, chosenIds)) return false;
+  return matchedIds.every((id) => enrolled.get(id) === receiptMode);
+}
+
 /** 승인 화면에 적는 말 — "왜 자동 등업이 안 됐나" (candidates.blockers) */
 export const BLOCKER_LABEL: Record<AutoApproveBlocker, string> = {
   no_match: "딱 맞는 반을 못 찾음",

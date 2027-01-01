@@ -8,6 +8,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { AUTO_VERIFY_KEY } from "@/lib/auto-verify";
 import { rematchHeldVerifications } from "@/lib/rematch-held";
 import { approveVerificationWith } from "@/lib/approve-verification";
+import { closeSettledPendingReceipts } from "@/lib/pending-receipts";
 import { receiptMonthMismatch, receiptMonthOf } from "@/lib/final-assignment";
 import { sendTextbookNotice } from "@/lib/textbook-guide";
 import { assignableError } from "@/lib/enrollment-window";
@@ -171,6 +172,8 @@ export async function updateEnrollment(_prev: ActionState, formData: FormData): 
       const { data: here } = await admin.from("class_sections").select("term_id").eq("id", sectionId).maybeSingle();
       if (here) await sendTextbookNotice(admin, enr.student_id, here.term_id);
     }
+    // 수강 방식까지 맞춰졌으면 그 반을 가리키던 확인 중 신청은 끝난 일이다 (2027-01-02, `closeSettledPendingReceipts`)
+    if (enr.student_id) await closeSettledPendingReceipts(admin, enr.student_id);
     revalidateAll(verificationId);
     redirect(`/admin/verifications/${verificationId}?done=updated`);
   }
@@ -238,6 +241,9 @@ export async function updateEnrollment(_prev: ActionState, formData: FormData): 
   // 그전에는 여기서 만료일만 고쳐 개강일·상태가 옛 반 그대로 남았다
   // 현장 → 불라방으로 고쳤으면 교재비 안내 (그 달 이미 보냈으면 다시 보내지 않는다 — 주문 화면은 늘 지금 반으로 다시 계산한다)
   if (mode === "live" && enr.student_id) await sendTextbookNotice(admin, enr.student_id, target.term_id);
+
+  // 「반이 달라요」 정정 요청을 여기서(기존 승인의 배정 수정) 고쳐 줬으면 그 요청은 끝난 일이다 — 검토 대기에서 닫는다 (2027-01-02, `closeSettledPendingReceipts`)
+  if (enr.student_id) await closeSettledPendingReceipts(admin, enr.student_id);
 
   revalidateAll(verificationId);
   redirect(`/admin/verifications/${verificationId}?done=updated`);

@@ -19,6 +19,9 @@ const h = vi.hoisted(() => ({
   approveOk: true,
   staff: [] as { title: string }[],
   textbook: [] as unknown[],
+  /** 이 학생의 지금 배정 (반 id → 수강 방식) — null 이면 읽지 못한 것 */
+  enrolled: null as Map<number, string> | null,
+  replaced: 0,
 }));
 
 const JAN = { year: 2027, month: 1 };
@@ -57,7 +60,7 @@ vi.mock("@/lib/approve-verification", () => ({
 }));
 vi.mock("@/lib/push", () => ({ notifyStaff: async (_k: string, p: { title: string }) => void h.staff.push(p) }));
 vi.mock("@/lib/textbook-guide", () => ({ sendTextbookNotice: async (_a: unknown, user: unknown) => (h.textbook.push(user), null) }));
-vi.mock("@/lib/pending-receipts", () => ({ replacePendingReceipts: async () => {} }));
+vi.mock("@/lib/pending-receipts", () => ({ replacePendingReceipts: async () => void h.replaced++, activeEnrollmentModes: async () => h.enrolled }));
 vi.mock("@/lib/class-change-db", () => ({ planClassChangeFor: async () => null }));
 
 /** 이 함수가 쓰는 것만 — 파일 확인 · 내려받기, 실명, 같은 그림 승인 찾기, 접수 넣기 */
@@ -136,6 +139,8 @@ beforeEach(() => {
   h.approveOk = true;
   h.staff = [];
   h.textbook = [];
+  h.enrolled = null;
+  h.replaced = 0;
 });
 
 describe("수동 등업신청 — 수강증이 고른 반을 가리키면 바로 등업 (2026-12-22)", () => {
@@ -171,15 +176,59 @@ describe("수동 등업신청 — 수강증이 고른 반을 가리키면 바로
     await choose();
     expect(cand().blockers).toEqual(["name"]);
     h.nameOk = true;
+    // 그 달 반이 이미 있다 — 불라방 수강증인데 지금 배정은 현장이다 (수강 방식을 바꾼 수강증은 강사가 본다)
     h.flags = { ...h.flags, alreadyEnrolled: [11] };
+    h.enrolled = new Map([[11, "onsite"]]);
     h.inserted = [];
     await choose();
+    expect(h.inserted[0].result).toBeNull();
     expect(cand().blockers).toEqual(["already_enrolled"]);
     h.flags = { ...h.flags, alreadyEnrolled: [], sameCapture: true };
     h.inserted = [];
     await choose();
     expect(cand().blockers).toEqual(["same_capture"]);
     expect(h.approvals).toEqual([]);
+  });
+
+  // 2027-01-02 Alan — "중복신청 대상자가 이후 이미 자동등업이 되었다면, 신청대기 기록에서 없애달라고"
+  it("이미 배정된 그 반을 새로 캡처한 수강증으로 또 신청하면 검토 대기에 넣지 않고 바로 닫는다 — 강사에게 알리지 않는다", async () => {
+    h.flags = { ...h.flags, alreadyEnrolled: [11] };
+    h.enrolled = new Map([[11, "live"]]);
+    const r = await choose();
+    expect(r).toEqual({ ok: true, alreadyApproved: true });
+    expect(h.inserted[0]).toMatchObject({ source: "manual", requested_section_ids: [11], result: "closed", reject_reason: "이미 그 반에 배정돼 있어요" });
+    expect(h.approvals).toEqual([]);
+    expect(h.staff).toEqual([]);
+    // 접수된 것이 아니다 — 확인 중이던 다른 신청을 대신하지 않는다
+    expect(h.replaced).toBe(0);
+  });
+
+  it("닫지 않는 것 — 고른 반이 수강증과 다르다 · 지금 배정을 못 읽었다 · 다른 계정과 같은 캡처 · 강의실 칸을 못 읽었다", async () => {
+    // 이미 있는 10:00 반을 골랐지만 수강증은 12:30 반을 가리킨다 — 다른 반의 수강증일 수 있다
+    h.flags = { ...h.flags, alreadyEnrolled: [13] };
+    h.enrolled = new Map([[13, "live"]]);
+    await choose({ timeBlock: "10:00~12:10" });
+    expect(h.inserted[0].result).toBeNull();
+    expect(cand().blockers).toEqual(["choice_differs", "already_enrolled"]);
+
+    h.flags = { ...h.flags, alreadyEnrolled: [11] };
+    h.enrolled = null;
+    h.inserted = [];
+    await choose();
+    expect(h.inserted[0].result).toBeNull();
+
+    h.enrolled = new Map([[11, "live"]]);
+    h.flags = { ...h.flags, sameCapture: true };
+    h.inserted = [];
+    await choose();
+    expect(h.inserted[0].result).toBeNull();
+
+    h.flags = { ...h.flags, sameCapture: false };
+    h.parsed = { ...JAN_LIVE, modeEvidence: null };
+    h.inserted = [];
+    await choose();
+    expect(h.inserted[0].result).toBeNull();
+    expect(h.staff.map((s) => s.title)).toEqual(Array(4).fill("새 등업신청 (수동)"));
   });
 
   it("수강증이 반을 못 가리키면(1월 반이 없는 시각) 까닭 문장을 남기고 강사에게", async () => {

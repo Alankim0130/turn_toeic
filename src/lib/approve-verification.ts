@@ -3,7 +3,7 @@ import type { createAdminClient } from "./supabase/admin";
 import { assignableError, orderWindow } from "./enrollment-window";
 import type { ChangeEnrollment } from "./class-change";
 import { planManualApproval, type AssignmentPlan } from "./final-assignment";
-import { closeSamePendingReceipts } from "./pending-receipts";
+import { closeSamePendingReceipts, closeSettledPendingReceipts } from "./pending-receipts";
 import { capturedAtOf, seatOfSections } from "./receipt-seat";
 import type { Json, TablesInsert, TablesUpdate } from "./supabase/database.types";
 import { promoteToStudent } from "./student-role";
@@ -186,6 +186,10 @@ export async function approveVerificationWith(admin: Admin, input: ApproveInput)
   }
 
   if (status === "active") await promoteToStudent(admin, input.userId);
+
+  // 배정이 끝났다 — 이 학생의 확인 중 신청 중 **가리키는 반에 이미 전부 배정된 것**을 닫는다 (2027-01-02, `closeSettledPendingReceipts`).
+  // 위의 "같은 등록" 닫기는 정정 요청(correctionOf)을 남긴다 — 강사가 이 승인에서 그 반까지 체크해 넣었으면 그 정정 요청은 끝난 일이다
+  await closeSettledPendingReceipts(admin, input.userId);
 
   return { ok: true, orderId: order.id, status, termId: sections[0].term_id };
 }

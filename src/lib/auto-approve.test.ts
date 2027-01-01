@@ -120,11 +120,13 @@ describe("수동 등업신청 — 고칠 것이 없는 신청은 검토 대기�
     const src = readFileSync(join(process.cwd(), "src/app/my/verify/actions.ts"), "utf8");
     const body = src.slice(src.indexOf("export async function submitManualVerification"));
     expect(body).toContain("const nothingToFix = manualNothingToFix({ priorApproved: !!prior, chosenIds: resolved.sectionIds, alreadyEnrolled: flags.alreadyEnrolled });");
-    expect(body).toContain("if (!nothingToFix) await replacePendingReceipts(");
-    expect(body).toContain('result: nothingToFix ? "closed" : null,');
-    expect(body).toContain('reject_reason: nothingToFix ? "이미 같은 수강증으로 승인돼 있어요" : null,');
+    // 바로 닫는 까닭은 둘이다 — 같은 수강증이 승인돼 있다(nothingToFix) · 새 캡처인데 그 반에 이미 있다(settled, 2027-01-02)
+    expect(body).toContain("const closeNow = nothingToFix || settled;");
+    expect(body).toContain("if (!closeNow) await replacePendingReceipts(");
+    expect(body).toContain('result: closeNow ? "closed" : null,');
+    expect(body).toContain('reject_reason: nothingToFix ? "이미 같은 수강증으로 승인돼 있어요" : settled ? "이미 그 반에 배정돼 있어요" : null,');
     expect(body).toContain("return { ok: true, alreadyApproved: true };");
     // 바로 닫는 신청은 강사에게 알리지 않는다 (알림보다 먼저 돌아간다)
-    expect(body.indexOf("if (nothingToFix) {")).toBeLessThan(body.indexOf("notifyNew(admin, user.id, true);"));
+    expect(body.indexOf("if (closeNow) {")).toBeLessThan(body.indexOf("notifyNew(admin, user.id, true);"));
   });
 });

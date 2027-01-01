@@ -110,6 +110,41 @@ function sectionsMonth(sections: readonly SeatSection[]): number | null {
   return months.length === 1 && isMonth(months[0]) ? months[0] : null;
 }
 
+/**
+ * 수강증의 강의실 칸에서 **또렷이 읽은** 수강 방식 — 칸을 못 읽어 기본값(현장)으로 둔 것 · 칸 밖 글자로 짐작한 것이면 null.
+ * 방금 읽은 수강증(`ParsedReceipt`)과 저장해 둔 `parsed` 칸이 같은 이름을 쓴다
+ */
+export function clearModeOf(parsed: unknown): "onsite" | "live" | null {
+  if (!parsed || typeof parsed !== "object") return null;
+  const p = parsed as { mode?: unknown; modeEvidence?: unknown };
+  if (p.modeEvidence !== "online" && p.modeEvidence !== "room" && p.modeEvidence !== "tba") return null;
+  return p.mode === "live" ? "live" : p.mode === "onsite" ? "onsite" : null;
+}
+
+/**
+ * 확인 중인 등업신청 중 **가리키는 반(수동 = 고른 반, 수강증만 = 대조한 반)에 이미 전부 배정된 것** — 강사가 할 일이 없어 닫는다
+ * (2027-01-02 Alan — "중복신청 대상자가 이후 이미 자동등업이 되었다면, 신청대기 기록에서 없애달라고").
+ *
+ * 승인으로 닫기(`closedByApproval`)는 **수강증을 승인할 때만** 돌았다. 강사가 학생 관리에서 반을 직접 배정하거나 · 승인된 수강증의 '배정 수정' 으로
+ * 「반이 달라요」를 고쳐 주면 그 신청은 검토 대기에 그대로 남았다. 배정이 바뀌는 길 어디서든 이 판정으로 닫는다.
+ *  - 받아 둔 다음 달 수강증(`held`)은 닫지 않는다 — 그 달 반이 열리면 다시 맞춘다
+ *  - 가리키는 반을 모르는 신청(못 읽은 수강증만 올리기)은 닫지 않는다
+ *  - 수강증에서 또렷이 읽은 수강 방식이 지금 배정과 다르면 닫지 않는다 (현장 → 불라방으로 바꾼 수강증 — 강사가 본다). 못 읽었으면 반만 본다
+ */
+export function settledPendingIds(
+  rows: readonly { id: number; sectionIds: readonly number[]; held: boolean; mode: string | null }[],
+  enrolled: ReadonlyMap<number, string>,
+): number[] {
+  return rows
+    .filter((r) => !r.held && r.sectionIds.length > 0 && r.sectionIds.every((id) => enrolled.has(id) && (r.mode == null || enrolled.get(id) === r.mode)))
+    .map((r) => r.id);
+}
+
+/** 받아 둔 다음 달 수강증인가 (`candidates.hold`) */
+export function isHeldReceipt(candidates: unknown): boolean {
+  return !!candidates && typeof candidates === "object" && (candidates as { hold?: unknown }).hold != null;
+}
+
 /** 받아 둔 다음 달 수강증의 달 (`candidates.hold`) */
 function heldMonth(candidates: unknown): number | null {
   if (!candidates || typeof candidates !== "object") return null;

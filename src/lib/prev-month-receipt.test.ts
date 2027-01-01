@@ -44,7 +44,7 @@ vi.mock("@/lib/verify-flags", () => ({
 vi.mock("@/lib/approve-verification", () => ({ approveVerificationWith: async () => ({ ok: false, error: "부르면 안 된다" }) }));
 vi.mock("@/lib/push", () => ({ notifyStaff: async () => {} }));
 vi.mock("@/lib/textbook-guide", () => ({ sendTextbookNotice: async () => null }));
-vi.mock("@/lib/pending-receipts", () => ({ replacePendingReceipts: async () => {} }));
+vi.mock("@/lib/pending-receipts", () => ({ replacePendingReceipts: async () => {}, activeEnrollmentModes: async () => null }));
 vi.mock("@/lib/class-change-db", () => ({ planClassChangeFor: async () => null }));
 
 function fakeAdmin() {
